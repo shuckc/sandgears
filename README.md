@@ -15,21 +15,21 @@ second NEMA 17 with a herringbone pinion.
 |---|---|
 | Pinion (D-bore for the 5 mm shaft, 4.5 mm across the flat) | `parts/pinion.scad` |
 | Ring gear (presses onto the bearing OD) | `parts/ring_gear.scad` |
-| Base plate with 4 risers per motor (M4 heat-set insert holes) | `parts/base.scad` |
+| Base plate with 4 risers per motor (M3 heat-set insert pockets) and diagonal M3 slots for mounting in an enclosure | `parts/base.scad` |
 | Bracket (collar round the lifted motor, plate over the driving motor) | `parts/bracket.scad` |
 | Radial carriage: 2x rail (`parts/arm.scad`), rack carriage (`parts/carriage.scad`), centre pinion (`parts/center_pinion.scad`) | see below |
 | Top plate (retains the lifted motor, carries the bearing's inner race) | `parts/top_plate.scad` |
 
-Bought parts: 2x NEMA 17 (`parts/motor.scad`), 1x 80x100x10 bearing (`parts/bearing.scad`), 8x M4 bolts and
-heat-set inserts (lengths are echoed by `assembly.scad`), 8x motor mounting screws.
+Bought parts: 2x NEMA 17 (`parts/motor.scad`), 1x 80x100x10 bearing (`parts/bearing.scad`), 8x M3 riser bolts into M3x6 heat-set
+inserts, 4x M3 rail bolts into M3x6 inserts in the ring gear, 8x motor mounting screws (see `fasteners.md` for the stock).
 
 ## Radial carriage
 
 Modelled on the Dune Weaver "pro" arm. Two one-piece rails with diamond ("<__>") outer edges lie across the
 ring gear, each bolted down with two M3 bolts into heat-set inserts pushed into the gear's printed top. A rack
-carriage rides on the rails, its skirts hooking under the diamond edges so it cannot lift off, with the magnet
-with a 22 x 6 mm disc magnet glued into a pocket in its front end. A small pinion on the lifted motor's shaft drives the rack, so the magnet radius
-follows (pinion angle - arm angle) and the ring gear sets the polar angle.
+carriage rides on the rails, its skirts hooking under the diamond edges so it cannot lift off, with a 22 x 6 mm
+disc magnet glued into a pocket in its front end. A small pinion on the lifted motor's shaft drives the rack, so
+the magnet radius follows (pinion angle - arm angle) and the ring gear sets the polar angle.
 
 The rack tail sweeps out the far side of the centre, so the arm must be about 2 x reach + 24 mm long. The arm is
 250 mm (`arm_len`, limited by the 256 mm Bambu A1 bed), giving a magnet-axis reach of 109 mm (the 22 mm magnet then reaches 120 mm).
@@ -42,6 +42,9 @@ The rack tail sweeps out the far side of the centre, so the arm must be about 2 
 | `parts/*.scad` | One module per part; each renders on its own |
 | `assembly.scad` | Whole assembly |
 | `print_layout.scad` | Printable parts laid out flat on the bed |
+| `parts/test_coupon.scad` | Tolerance coupon: sweeps of clearance-hole, insert-pocket and counterbore sizes to print before the real parts |
+| `placed.scad` | Every part in its assembled position, shared by the assembly and the checks |
+| `checks/clash.scad`, `scripts/check.sh` | Interference and bed-fit checks behind `make check` |
 
 ## Build
 
@@ -52,6 +55,7 @@ Requires [OpenSCAD](https://openscad.org) and the [BOSL2](https://github.com/Bel
 make          # STLs in stl/, previews in images/
 make stl
 make images
+make check    # compile, interference and bed-fit checks (scripts/check.sh)
 make clean
 ```
 
