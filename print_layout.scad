@@ -33,13 +33,13 @@ translate([-g2_od/2 + 2*base_margin + r1 + gap + plate_flange_r,
            -g2_od/2 - base_gap - base_margin, 0])
     TopPlate();
 
-// Radial carriage parts, column to the right of the base plate row: 2x rail, carriage, centre pinion
+// Radial carriage parts, to the right of the base plate row: 2x rail (250 mm, along X), carriage, centre pinion
 rx = -g2_od/2 + 2*base_margin + r1 + gap + 2*plate_flange_r + gap;
-translate([rx, g2_od/2 - rail_w, 0])
+translate([rx, g2_od/2 - rail_w - rail_ridge, 0])
     RailPrint();
-translate([rx, g2_od/2 - 2*rail_w - arm_foot_w - 2*gap, 0])
+translate([rx, g2_od/2 - 2*(rail_w + rail_ridge) - gap, 0])
     RailPrint();
-translate([rx + arm_half + 70, g2_od/2 - 20, 0])
+translate([rx + arm_half, g2_od/2 - 2*(rail_w + rail_ridge) - 2*gap - 40, 0])
     CarriagePrint();
-translate([rx + arm_half + 70, -g2_od/2 + 20, 0])
+translate([rx + 2*arm_half - 20, -g2_od/2 + 20, 0])
     CenterPinion();

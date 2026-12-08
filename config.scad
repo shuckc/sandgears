@@ -11,7 +11,7 @@ base_pad_w = 10;
 base_pad_h = base_pad_t - base_depth;   // height of the pad above the plate's top face
 
 // Both motors hang from their milled (front) faces only; motor_clear is the gap under the driving motor
-motor_clear = 10;
+motor_clear = 6;
 
 // Bearing 80x100x10 (ID x OD x width), flat, on the lifted motor's axis (centered on 0,0)
 brg_id = 80;
@@ -36,20 +36,30 @@ g_thick   = 10;    // face width; equal to the bearing width
 g_backlash = 0.15;
 g2_wall   = 3;     // min. rim between the bearing OD and the large gear's tooth roots
 brg_fit   = 0.1;   // clearance of the large gear bore on the bearing OD
+// Lightening windows in the ring gear: hub wall round the bearing seat, rim under the teeth, and a solid
+// sector either side (round the arm bolts and the pinion mesh); the windows between are split by a spoke.
+ring_hub_w     = 5;
+ring_rim_w     = 7;
+ring_solid_deg = 30;   // half-angle of the solid sector either side of the X axis
+ring_spoke_deg = 7;    // angular width of the spoke between the top (and bottom) windows
+ring_window_r  = 3;    // corner radius of the windows
+ring_slot_deg  = 20;   // angular span of the window between each pair of arm bolts, centred on the X axis
 g2_lip_t  = 2.5;   // lip on the large gear, resting on the bearing's outer race face
 g2_lip_id = 96;    // lip bore: must stay clear of the inner race (outer race ID is about 94-95)
 
 r1 = gear_dist(mod=g_mod, teeth1=g1_teeth, teeth2=g2_teeth, helical=g_helical,
                backlash=g_backlash);
-g1_pcd = g_mod * g1_teeth;
-g2_pcd = g_mod * g2_teeth;
-g2_root_d = g2_pcd - 2 * 1.25 * g_mod;
-g2_od = g2_pcd + 2 * g_mod;
-g1_od = g1_pcd + 2 * g_mod;
+// BOSL2 sizes helical gears by their normal module, so the true (transverse) diameters are larger
+// than mod * teeth; always take them from the library.
+g1_pcd = 2 * pitch_radius(mod=g_mod, teeth=g1_teeth, helical=g_helical);
+g2_pcd = 2 * pitch_radius(mod=g_mod, teeth=g2_teeth, helical=g_helical);
+g2_root_d = 2 * root_radius(mod=g_mod, teeth=g2_teeth, helical=g_helical);
+g2_od = 2 * outer_radius(mod=g_mod, teeth=g2_teeth, helical=g_helical);
+g1_od = 2 * outer_radius(mod=g_mod, teeth=g1_teeth, helical=g_helical);
 assert(g2_root_d >= brg_od + 2 * g2_wall,
        str("Large gear root diameter ", g2_root_d, " leaves < ", g2_wall,
            " mm around the bearing OD; need g2_teeth >= ",
-           ceil((brg_od + 2 * g2_wall) / g_mod + 2.5)));
+           ceil((brg_od + 2 * g2_wall + 2.5 * g_mod) * cos(g_helical) / g_mod)));
 assert(g2_lip_id < brg_od && g2_lip_id > brg_id + 10, "Ring gear lip bore must sit on the outer race only");
 assert(r1 > motor_sz + 2, "Motors would collide: increase tooth counts or module");
 
@@ -78,8 +88,10 @@ assert(m2_h > base_pad_h + 2, "Driving motor must clear the base pads");
 // Bracket: the bottom face is flush with the driving motor's top face. Around the lifted motor it
 // rises as a collar to that motor's top face (z = m1_h + motor_len).
 bracket_t        = 5;      // thickness
-bracket_wall     = 8;      // rim around the motors
+bracket_wall     = 7;      // rim around the motors
 bracket_bridge_w = 30;     // width of the strip between the two motors
+bridge_bar       = 5;      // solid bar left each side of the hollowed bridge, and at its ends
+bridge_corner_r  = 5;      // corner radius of the bridge cutout
 bracket_sq_tol   = 0.3;    // clearance of the hole on the lifted motor body
 bracket_z0       = motor_len + m2_h;
 collar_h         = m1_h + motor_len - bracket_z0;
@@ -90,16 +102,18 @@ motor_chamfer = 5;         // leg length of each corner chamfer (check against y
 motor_hole_sp = 31;        // mounting hole square
 pilot_d       = 22;        // motor pilot boss
 pilot_tol     = 0.5;
-screw_d       = 3;         // motor mounting screws, M3 cap head (motor thread 4.5 deep)
-screw_head_d  = 5.5;
-screw_head_h  = 3;
-screw_recess  = 2.5;       // head sunk to the bracket's centreline
+screw_d       = 2.9;       // motor mounting screws, M3 cap head, as measured
+screw_head_d  = 5.28;
+screw_head_h  = 3.15;
+screw_floor   = 3.8;       // bracket thickness clamped under the screw head
+screw_recess  = bracket_t - screw_floor;   // counterbore depth, so the plate stays bracket_t overall
 screw_tol     = 0.3;
-screw_t_len   = bracket_t - screw_recess + 4;  // motor thread is only 4.5 deep
+screw_t_len   = 11;        // shank length under the head
+motor_thread  = screw_t_len - 3.1;   // usable thread depth: driven home, 3.1 mm of the screw's thread is left visible
 
 // Risers: four per motor on the base, at the chamfered corners, up to the bracket underside.
 riser_d     = 11;          // radial depth (along the diagonal)
-riser_w     = 12;          // width across the chamfer
+riser_w     = 13;          // width across the chamfer
 riser_gap   = 0.3;         // clearance to the motor chamfer
 riser_round = 1.5;
 riser_u     = (motor_sz - motor_chamfer) / sqrt(2) + riser_gap;  // inner face, along the diagonal
@@ -114,6 +128,11 @@ m4_head_h = 3.1;
 m4_recess = 3;             // head recess in the bracket (driving motor bolts)
 plate_boss_d = m4_head_d + 3;   // boss round each pan head in the top plate
 
+// The riser lugs must be a strict enlargement of the rim bars: each lug's side edge has to meet the bar's
+// outer edge before the bar's own corner chamfer starts, otherwise the outline pinches at the join.
+assert(riser_w / 2 >= (motor_chamfer + bracket_wall * (2 - sqrt(2))) / sqrt(2),
+       "riser_w too narrow: the bracket outline would pinch where the lugs meet the rim bars");
+
 bracket_half = max(motor_sz / 2 + bracket_wall, (riser_u + riser_d + riser_w / 2) / sqrt(2));
 
 // Radial carriage (after the Dune Weaver "pro" arm): an arm of two rails across the ring gear carries a
@@ -125,23 +144,31 @@ cp_thick     = 8;
 c_backlash   = 0.1;           // pinion and rack
 rack_bottom  = 6;             // pitch line to the back of the rack
 rack_h       = 4.5;           // tooth height used for clearances (1.25 * mod + addendum, rounded)
-rho_max      = 50;            // magnet travel from the centre
+bed          = 256;           // Bambu Lab A1 bed, the arm must print straight on it
+arm_len      = 250;           // arm (rail) length; the carriage tail sweeps out the far side of the centre,
+                              // so the arm must span about 2 x reach + 24 mm
+arm_half     = arm_len / 2;
+rho_max      = arm_half - 16; // magnet reach from the centre (axis of the magnet)
 carriage_clr = 0.3;           // carriage-to-rail clearance
-rail_w       = 6;
+rail_w       = 8;             // solid part of each rail, inner face to the diamond ridge
+rail_ridge   = 4.5;           // ridge protrusion: the rail's outer edge is a 45 degree point ("<__>")
 rail_gap     = 0.5;           // rack back to rail inner face
-arm_half     = 60;            // half length of the arm; the rail ends sit over the ring gear lip
-arm_foot_t   = 4;             // foot under each rail end, outside the rail, screwed to the ring gear lip
-arm_foot_l   = 12;
-arm_foot_w   = 10;
-arm_screw_cb = 3;             // M3 head counterbore depth in the foot
-arm_screw_x  = [arm_half - 9, arm_half - 3];   // two M3 per foot
-car_plate_t  = 5;
+arm_bolt_x   = 62;            // one M3 per rail end (4 total), in a counterbore from the rail top
+arm_cb       = screw_head_h + 0.35;
+arm_bolt_L   = 16;            // shank length
+arm_insert_d     = 4.2;       // M3 heat-set insert pocket in the ring gear, pushed in from its printed top
+arm_insert_depth = 5.5;
+car_plate_t  = 7;             // thick enough for the magnet pocket plus a floor
 car_skirt_w  = 3;
-car_skirt_l  = 15;
-car_skirt_h  = 5;
-magnet_d     = 10;
-magnet_h     = 3;
-magnet_tol   = 0.3;
+car_tie_w    = 12;            // rear tie closing the far end of the carriage, along the rails
+car_lead     = 6;             // legs continue this far in front of the magnet crossbar
+car_hook_z   = 2;             // skirt bottom above the arm underside, so the skirt hooks under the ridge
+magnet_d     = 22;            // glued into a pocket in the top of the carriage's front end
+magnet_h     = 6;
+magnet_tol   = 0.3;           // pocket clearance (glue gap), on the diameter
+magnet_proud = 0.5;           // magnet face stands this far above the carriage top, nearer the table
+magnet_pocket = magnet_h - magnet_proud;   // pocket depth
+car_front    = magnet_d / 2 + magnet_tol / 2 + 3;   // front end of the carriage, from the magnet axis
 
 cp_pitch     = c_mod * PI;
 cp_rack_y    = gear_dist(mod=c_mod, teeth1=cp_teeth, teeth2=0);     // pinion axis to rack pitch line
@@ -149,7 +176,7 @@ rack_teeth   = ceil((rho_max + 12) / cp_pitch);
 rack_c1      = 6;                                                    // rack end towards the magnet
 rack_c0      = rack_c1 - rack_teeth * cp_pitch;
 arm_hw       = cp_rack_y + rack_bottom + rail_gap;                   // half channel width between rails
-arm_screw_y  = arm_hw + rail_w + arm_foot_w / 2;
+arm_bolt_y   = arm_hw + rail_w / 2;                                  // rail centreline
 
 lip_top_z    = g_z + g_thick + g2_lip_t;
 shaft_tip_z  = m1_h + motor_len + shaft_len;
@@ -158,4 +185,5 @@ rail_top_z   = shaft_tip_z + 1;
 car_z0       = rail_top_z + carriage_clr;                           // carriage plate underside
 rail_h       = rail_top_z - lip_top_z;
 assert(cp_z0 >= lip_top_z, "Pinion would foul the ring gear lip");
+assert(arm_len <= bed, "Arm longer than the print bed");
 assert(arm_half >= rho_max + 10, "Arm too short for the carriage travel");

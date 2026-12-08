@@ -10,6 +10,7 @@ use <parts/screw.scad>
 use <parts/center_pinion.scad>
 use <parts/arm.scad>
 use <parts/carriage.scad>
+use <parts/magnet.scad>
 
 echo(str("r1=", r1, "  PCD1=", g1_pcd, "  PCD2=", g2_pcd, "  ratio=", g2_teeth / g1_teeth, ":1"));
 
@@ -20,6 +21,11 @@ bolt2_head_z = bracket_z0 + bracket_t - m4_recess;
 bolt_end_z   = bracket_z0 - insert_depth + 1;
 bolt1_L = ceil(bolt1_head_z - bolt_end_z);
 bolt2_L = ceil(bolt2_head_z - bolt_end_z);
+screw_engage = screw_t_len - (bracket_t - screw_recess);
+if (screw_engage > motor_thread)
+    echo(str("WARNING: motor screws reach ", screw_engage, " mm into the motor but the thread is ",
+             motor_thread, " mm deep; bracket_t - screw_recess must be at least ",
+             screw_t_len - motor_thread, " mm"));
 echo(str("M4 bolts: lifted motor x4 M4x", bolt1_L, ", driving motor x4 M4x", bolt2_L,
          "; m2_h=", m2_h, " g_z=", g_z));
 
@@ -59,15 +65,18 @@ for (x = [0, r1], a = [45, 135, 225, 315])
 // Radial carriage: pinion on the lifted motor's shaft, arm screwed to the ring gear lip, carriage on the rails.
 // arm_angle rotates the arm (with the ring gear); rho is the magnet radius from the centre.
 arm_angle = 0;
-rho       = rack_teeth * cp_pitch / 2 - rack_c1;   // demo position where the rack teeth line up with the pinion at spin 0
+rho       = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // demo position where the rack teeth line up with the pinion at spin 0
 translate([0, 0, cp_z0])
     CenterPinion();
 rotate(arm_angle) {
     translate([0, 0, lip_top_z])
         Arm();
-    translate([rho, 0, car_z0])
+    translate([rho, 0, car_z0]) {
         Carriage();
-    for (sx = [-1, 1], sy = [-1, 1], x = arm_screw_x)
-        translate([sx * x, sy * arm_screw_y, lip_top_z + arm_foot_t - arm_screw_cb])
-            Screw(L=10);
+        translate([0, 0, car_plate_t - magnet_pocket])
+            Magnet();
+    }
+    for (sx = [-1, 1], sy = [-1, 1])
+        translate([sx * arm_bolt_x, sy * arm_bolt_y, lip_top_z + rail_h - arm_cb])
+            Screw(L=arm_bolt_L);
 }

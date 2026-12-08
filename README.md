@@ -25,10 +25,14 @@ heat-set inserts (lengths are echoed by `assembly.scad`), 8x motor mounting scre
 
 ## Radial carriage
 
-Modelled on the Dune Weaver "pro" arm. Two rails screw across the ring gear's lip; a rack carriage rides
-on them with the magnet pocketed in its underside, on the arm's centreline. A small pinion on the lifted
-motor's shaft drives the rack, so the magnet radius follows (pinion angle - arm angle) and the ring
-gear sets the polar angle. Travel is `rho_max` = 50 mm from the centre.
+Modelled on the Dune Weaver "pro" arm. Two one-piece rails with diamond ("<__>") outer edges lie across the
+ring gear, each bolted down with two M3 bolts into heat-set inserts pushed into the gear's printed top. A rack
+carriage rides on the rails, its skirts hooking under the diamond edges so it cannot lift off, with the magnet
+with a 22 x 6 mm disc magnet glued into a pocket in its front end. A small pinion on the lifted motor's shaft drives the rack, so the magnet radius
+follows (pinion angle - arm angle) and the ring gear sets the polar angle.
+
+The rack tail sweeps out the far side of the centre, so the arm must be about 2 x reach + 24 mm long. The arm is
+250 mm (`arm_len`, limited by the 256 mm Bambu A1 bed), giving a magnet-axis reach of 109 mm (the 22 mm magnet then reaches 120 mm).
 
 ## Layout
 
@@ -55,13 +59,13 @@ make clean
 
 `r1` (the motor spacing) is computed from the tooth counts with BOSL2's `gear_dist()`, so edit `g_mod`,
 `g1_teeth` and `g2_teeth` in `config.scad` and everything follows. The ring gear's tooth roots must clear
-the bearing's 100 mm OD plus a 3 mm wall; an assert in `config.scad` reports the minimum tooth count.
+the bearing's 100 mm OD plus a 3 mm wall; an assert in `config.scad` reports the minimum tooth count (30 deg helix).
 
 | Module | Minimum ring-gear teeth | Minimum PCD |
 |---|---|---|
-| 1.0 | 109 | 109 mm |
-| 1.25 | 88 | 110 mm |
-| 1.5 | 74 | 111 mm |
-| 2.0 | 56 | 112 mm |
+| 1 | 94 | 109 mm |
+| 1.25 | 76 | 110 mm |
+| 1.5 | 64 | 111 mm |
+| 2 | 49 | 113 mm |
 
-Current: module 1.5, 20/90 teeth, 30/135 mm PCD, 4.5:1, `r1` = 95.6 mm.
+Current: module 1.5, 20/90 teeth, 34.6/155.9 mm PCD (BOSL2 helical gears are sized by normal module, so PCD = mod x teeth / cos 30 deg), 4.5:1, `r1` = 95.6 mm.
