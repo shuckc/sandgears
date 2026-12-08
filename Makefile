@@ -1,12 +1,12 @@
 OPENSCAD ?= openscad
 IMGSIZE  ?= 1600,1000
 
-PARTS  := pinion ring_gear base bracket top_plate center_pinion arm carriage
+PARTS  := pinion ring_gear base bracket top_plate center_pinion arm carriage test_coupon
 STLS   := $(PARTS:%=stl/%.stl) stl/print_layout.stl
 IMAGES := images/assembly.png images/print_layout.png
 SRC    := config.scad $(wildcard parts/*.scad)
 
-.PHONY: all stl images clean
+.PHONY: all stl images check clean
 all: stl images
 stl: $(STLS)
 images: $(IMAGES)
@@ -29,5 +29,9 @@ images/print_layout.png: print_layout.scad $(SRC)
 	$(OPENSCAD) -o $@ --render --autocenter --viewall --camera=0,0,0,0,0,0,0 \
 		--projection=p --imgsize=$(IMGSIZE) --colorscheme=Tomorrow $<
 
+check: stl
+	./scripts/check.sh
+
 clean:
-	rm -rf stl images
+	rm -f stl/*.stl
+	rm -rf images
