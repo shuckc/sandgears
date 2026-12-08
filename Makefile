@@ -1,7 +1,7 @@
 OPENSCAD ?= openscad
 IMGSIZE  ?= 1600,1000
 
-PARTS  := pinion ring_gear base
+PARTS  := pinion ring_gear base bracket top_plate center_pinion arm carriage
 STLS   := $(PARTS:%=stl/%.stl) stl/print_layout.stl
 IMAGES := images/assembly.png images/print_layout.png
 SRC    := config.scad $(wildcard parts/*.scad)

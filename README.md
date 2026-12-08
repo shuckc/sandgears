@@ -15,9 +15,20 @@ second NEMA 17 with a herringbone pinion.
 |---|---|
 | Pinion (D-bore for the 5 mm shaft, 4.5 mm across the flat) | `parts/pinion.scad` |
 | Ring gear (presses onto the bearing OD) | `parts/ring_gear.scad` |
-| Base plate | `parts/base.scad` |
+| Base plate with 4 risers per motor (M4 heat-set insert holes) | `parts/base.scad` |
+| Bracket (collar round the lifted motor, plate over the driving motor) | `parts/bracket.scad` |
+| Radial carriage: 2x rail (`parts/arm.scad`), rack carriage (`parts/carriage.scad`), centre pinion (`parts/center_pinion.scad`) | see below |
+| Top plate (retains the lifted motor, carries the bearing's inner race) | `parts/top_plate.scad` |
 
-Bought parts: 2x NEMA 17 (`parts/motor.scad`), 1x 80x100x10 bearing (`parts/bearing.scad`).
+Bought parts: 2x NEMA 17 (`parts/motor.scad`), 1x 80x100x10 bearing (`parts/bearing.scad`), 8x M4 bolts and
+heat-set inserts (lengths are echoed by `assembly.scad`), 8x motor mounting screws.
+
+## Radial carriage
+
+Modelled on the Dune Weaver "pro" arm. Two rails screw across the ring gear's lip; a rack carriage rides
+on them with the magnet pocketed in its underside, on the arm's centreline. A small pinion on the lifted
+motor's shaft drives the rack, so the magnet radius follows (pinion angle - arm angle) and the ring
+gear sets the polar angle. Travel is `rho_max` = 50 mm from the centre.
 
 ## Layout
 
