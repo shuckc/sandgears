@@ -64,12 +64,14 @@ assert(g2_lip_id < brg_od && g2_lip_id > brg_id + 10, "Ring gear lip bore must s
 assert(r1 > motor_sz + 2, "Motors would collide: increase tooth counts or module");
 
 base_margin = 40;
+// Slots in the base plate for M3 screws into an enclosure, on the diagonals so the plate can shift both ways
+base_slot_d     = 3.4;   // M3 clearance
+base_slot_adj   = 5;     // adjustment along each slot
+base_slot_inset = 8;     // slot centre from the plate edges
 
-// Top plate on the lifted motor (0,0). A thin web with raised bosses round the M4 pan heads; its rim
+// Top plate on the lifted motor (0,0). A thin web with raised bosses round the M3 cap heads; its rim
 // rises (filleted) to a ledge that carries the bearing's inner race, with a thin lip locating the bore.
 plate_web_t    = 2;                        // web thickness round the pilot collar
-plate_cb       = 2.5;                      // pan head recess, so the bolt bosses are web_t + cb tall
-plate_boss_h   = plate_web_t + plate_cb;
 plate_flange_t = 3;                        // ledge height above the motor face (sets the bearing plane)
 plate_flange_r = 43;                       // must exceed the bearing ID/2 to bear the inner race
 plate_fillet_w = 3;                        // radial width of the fillet from the web up to the ledge
@@ -108,8 +110,12 @@ screw_head_h  = 3.15;
 screw_floor   = 3.8;       // bracket thickness clamped under the screw head
 screw_recess  = bracket_t - screw_floor;   // counterbore depth, so the plate stays bracket_t overall
 screw_tol     = 0.3;
-screw_t_len   = 11;        // shank length under the head
+screw_t_len   = 11 - screw_head_h;   // shank under the head: the screws are 11 mm overall
 motor_thread  = screw_t_len - 3.1;   // usable thread depth: driven home, 3.1 mm of the screw's thread is left visible
+// Top plate bosses for the lifted motor's own screws: the same 3.8 mm clamped under the head and the
+// same head recess as the bracket has over the driving motor.
+plate_m3_boss_h = screw_floor + screw_recess;
+plate_m3_boss_d = screw_head_d + screw_tol + 3;
 
 // Risers: four per motor on the base, at the chamfered corners, up to the bracket underside.
 riser_d     = 11;          // radial depth (along the diagonal)
@@ -118,15 +124,26 @@ riser_gap   = 0.3;         // clearance to the motor chamfer
 riser_round = 1.5;
 riser_u     = (motor_sz - motor_chamfer) / sqrt(2) + riser_gap;  // inner face, along the diagonal
 riser_c     = riser_u + riser_d / 2;                             // bolt axis, along the diagonal
-insert_d     = 5.6;        // M4 heat-set insert hole (to be confirmed)
-insert_depth = 8;
-// M4 bolts
-m4_d      = 4;
-m4_tol    = 0.4;
-m4_head_d = 8;             // pan head
-m4_head_h = 3.1;
-m4_recess = 3;             // head recess in the bracket (driving motor bolts)
-plate_boss_d = m4_head_d + 3;   // boss round each pan head in the top plate
+// Riser bolts: eight M3 cap-head bolts into M3x6x4.2 heat-set inserts pushed in from the riser tops, so the
+// bracket comes off easily; with eight of them there is plenty of clamp.
+insert_d      = 4.1;      // pocket hole for a 4.2 mm OD insert (tested: 4.1 melts in cleanly)
+insert_len    = 6;
+insert_relief = 1;        // pocket below the insert for displaced plastic and the bolt tip
+insert_depth  = insert_len + insert_relief;
+riser1_L      = 19 - screw_head_h;   // lifted motor: M3 x 19 overall
+riser2_L      = 11 - screw_head_h;   // driving motor: M3 x 11 overall
+riser_cb      = screw_head_h + 0.25; // head recess in the bracket over the driving motor
+riser_floor   = 1.0;                 // plate left under each head in the lifted motor's top plate; with the 19 mm
+                                     // bolt this puts the tip about 4 mm into the insert
+plate_cb      = screw_head_h + 0.35; // head counterbore in the top plate
+plate_boss_h  = riser_floor + plate_cb;
+plate_boss_d  = screw_head_d + 3;    // boss round each head in the top plate
+riser_head1_z = m1_h + motor_len + riser_floor;          // head underside, lifted motor
+riser_head2_z = bracket_z0 + bracket_t - riser_cb;       // head underside, driving motor
+riser_eng1    = bracket_z0 - (riser_head1_z - riser1_L); // bolt depth below the riser top
+riser_eng2    = bracket_z0 - (riser_head2_z - riser2_L);
+assert(riser_eng1 >= 3.5 && riser_eng1 <= insert_depth && riser_eng2 >= 3.5 && riser_eng2 <= insert_depth,
+       str("Riser bolts reach ", riser_eng1, " and ", riser_eng2, " mm into their inserts; need 3.5 to ", insert_depth));
 
 // The riser lugs must be a strict enlargement of the rim bars: each lug's side edge has to meet the bar's
 // outer edge before the bar's own corner chamfer starts, otherwise the outline pinches at the join.
@@ -155,9 +172,14 @@ rail_ridge   = 4.5;           // ridge protrusion: the rail's outer edge is a 45
 rail_gap     = 0.5;           // rack back to rail inner face
 arm_bolt_x   = 62;            // one M3 per rail end (4 total), in a counterbore from the rail top
 arm_cb       = screw_head_h + 0.35;
-arm_bolt_L   = 16;            // shank length
-arm_insert_d     = 4.2;       // M3 heat-set insert pocket in the ring gear, pushed in from its printed top
-arm_insert_depth = 5.5;
+arm_bolt_L   = 19 - screw_head_h;   // M3 cap-head bolts, 19 mm overall
+// Rail bolts thread into M3x6x4.2 heat-set inserts in the ring gear. The insert is pushed in from the gear's
+// underside (its printed top) and the bolt enters from the opposite face, so the clamp load pulls the insert
+// up against the pocket ceiling, through the material, never back out of the hole. The gear is thick, so the
+// insert sits wherever puts the bolt tip near its bottom end (arm_insert_z, from the gear's underside).
+arm_insert_d      = 4.1;      // pocket hole for a 4.2 mm OD insert (tested)
+arm_insert_len    = 6;
+arm_insert_relief = 1;        // pocket above the insert, for displaced plastic and the insert's seating
 car_plate_t  = 7;             // thick enough for the magnet pocket plus a floor
 car_skirt_w  = 3;
 car_tie_w    = 12;            // rear tie closing the far end of the carriage, along the rails
@@ -176,6 +198,7 @@ rack_teeth   = ceil((rho_max + 12) / cp_pitch);
 rack_c1      = 6;                                                    // rack end towards the magnet
 rack_c0      = rack_c1 - rack_teeth * cp_pitch;
 arm_hw       = cp_rack_y + rack_bottom + rail_gap;                   // half channel width between rails
+rho_mesh     = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // a carriage position where the rack teeth line up with the pinion at spin 0
 arm_bolt_y   = arm_hw + rail_w / 2;                                  // rail centreline
 
 lip_top_z    = g_z + g_thick + g2_lip_t;
@@ -184,6 +207,10 @@ cp_z0        = shaft_tip_z - cp_thick;                              // pinion to
 rail_top_z   = shaft_tip_z + 1;
 car_z0       = rail_top_z + carriage_clr;                           // carriage plate underside
 rail_h       = rail_top_z - lip_top_z;
+arm_bolt_tip = lip_top_z + rail_h - arm_cb - arm_bolt_L - g_z;   // bolt tip, above the gear's underside
+arm_insert_z = max(0, arm_bolt_tip - 1);                         // insert bottom: tip sits 1 mm inside it
+arm_pocket_h = arm_insert_z + arm_insert_len + arm_insert_relief;
+assert(arm_bolt_tip > 0 && arm_pocket_h < g_thick, "Rail bolt does not line up with an insert inside the ring gear");
 assert(cp_z0 >= lip_top_z, "Pinion would foul the ring gear lip");
 assert(arm_len <= bed, "Arm longer than the print bed");
 assert(arm_half >= rho_max + 10, "Arm too short for the carriage travel");

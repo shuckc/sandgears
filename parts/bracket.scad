@@ -3,7 +3,7 @@ use <profiles.scad>
 
 // Lifted motor axis at the origin, driving motor axis at (r1, 0); z=0 is the bracket's bottom face.
 // Around the lifted motor the bracket is a collar (chamfered hole matching the motor) up to that
-// motor's top face; M4 bolts run through the corner lugs into the inserts in the base risers.
+// motor's top face; M3 bolts run through the corner lugs into the heat-set inserts in the base risers.
 module Bracket() {
     color("seagreen")
     difference() {
@@ -40,7 +40,7 @@ module Bracket() {
             linear_extrude(collar_h + 2)
                 MotorProfile(bracket_sq_tol);
 
-        // M4 clearance through every lug; counterbore only on the driving motor (open to the top
+        // M3 clearance through every lug; counterbore only on the driving motor (open to the top
         // plate on the lifted motor)
         for (x = [0, r1])
             translate([x, 0, 0])
@@ -48,10 +48,10 @@ module Bracket() {
                     rotate(a)
                         translate([riser_c, 0, 0]) {
                             translate([0, 0, -1])
-                                cylinder(h=collar_h + 2, d=m4_d + m4_tol, $fn=32);
+                                cylinder(h=collar_h + 2, d=screw_d + screw_tol, $fn=32);
                             if (x > 0)
-                                translate([0, 0, bracket_t - m4_recess])
-                                    cylinder(h=m4_recess + 1, d=m4_head_d + m4_tol, $fn=48);
+                                translate([0, 0, bracket_t - riser_cb])
+                                    cylinder(h=riser_cb + 1, d=screw_head_d + screw_tol, $fn=48);
                         }
 
         translate([r1, 0, 0]) {

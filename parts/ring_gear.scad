@@ -64,11 +64,12 @@ module RingGear() {
         // bearing seat
         translate([0, 0, -1])
             cylinder(h=g_thick + 1, d=brg_od + brg_fit, $fn=128);
-        // arm bolts: M3 heat-set insert pocket in the bottom face (the printed top), clearance hole above
+        // arm bolts: a pocket for an M3 heat-set insert, opening on the bottom face (the printed top) and
+        // running up to just above where the insert sits, then a clearance hole through to the lip
         for (sx = [-1, 1], sy = [-1, 1])
             translate([sx * arm_bolt_x, sy * arm_bolt_y, 0]) {
                 translate([0, 0, -1])
-                    cylinder(h=arm_insert_depth + 1, d=arm_insert_d, $fn=32);
+                    cylinder(h=arm_pocket_h + 1, d=arm_insert_d, $fn=32);
                 cylinder(h=g_thick + g2_lip_t + 1, d=screw_d + screw_tol, $fn=24);
             }
         // lip bore

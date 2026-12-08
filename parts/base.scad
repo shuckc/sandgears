@@ -32,10 +32,38 @@ module Pad() {
 }
 
 // Base plate spanning both motors, top face at z=0, with four risers per motor on thickened pads
+// Diagonal slots for M3 screws into an enclosure: four at the corners and two midway along the long sides,
+// each base_slot_adj long (plus the screw diameter) along its 45 degree line
+module base_slot() {
+    hull() {
+        for (d = [-1, 1])
+            translate([d * base_slot_adj / 2, 0])
+                circle(d=base_slot_d, $fn=24);
+    }
+}
+
+module base_slots2d() {
+    xs = [-base_margin + base_slot_inset, base_margin + r1 - base_slot_inset];
+    y = base_margin - base_slot_inset;
+    for (x = xs, sy = [-1, 1])
+        translate([x, sy * y])
+            rotate(45 * sy * (x < r1 / 2 ? -1 : 1))
+                base_slot();
+    for (sy = [-1, 1])
+        translate([r1 / 2, sy * y])
+            rotate(45 * sy)
+                base_slot();
+}
+
 module Base() {
     color("burlywood") {
-        translate([-base_margin, -base_margin, -base_depth])
-            cube([2*base_margin + r1, 2*base_margin, base_depth]);
+        difference() {
+            translate([-base_margin, -base_margin, -base_depth])
+                cube([2*base_margin + r1, 2*base_margin, base_depth]);
+            translate([0, 0, -base_depth - 1])
+                linear_extrude(base_depth + 2)
+                    base_slots2d();
+        }
         Pad();
         translate([r1, 0, 0])
             Pad();
