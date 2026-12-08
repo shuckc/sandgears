@@ -1,0 +1,32 @@
+include <../config.scad>
+use <../placed.scad>
+
+// Interference checks, run by scripts/check.sh with -D T=<n> [-D RHO=<mm>]. Each test intersects two
+// parts in their assembled positions; the result must be empty.
+T = 0;
+RHO = rho_mesh;   // carriage position (magnet radius)
+
+module motors() { placed_motor1(); placed_motor2(); }
+
+if (T == 1)  intersection() { placed_base(); motors(); }
+if (T == 2)  intersection() { placed_bracket(); motors(); }
+if (T == 3)  intersection() { placed_top_plate(); placed_motor1(); }
+if (T == 4)  intersection() { placed_top_plate(); placed_bearing(); }
+if (T == 5)  intersection() { placed_top_plate(); placed_center_pinion(); }
+if (T == 6)  intersection() { placed_ring_gear(); placed_bearing(); }
+if (T == 7)  intersection() { placed_ring_gear(); placed_pinion(); }
+if (T == 8)  intersection() { placed_ring_gear(); placed_top_plate(); }
+if (T == 9)  intersection() { placed_center_pinion(); placed_carriage(RHO); }   // pinion meshing with the rack
+if (T == 10) intersection() { placed_arm(); placed_carriage(RHO); }
+if (T == 11) intersection() { placed_ring_gear(); placed_carriage(RHO); }
+if (T == 12) intersection() { placed_top_plate(); placed_carriage(RHO); }
+if (T == 13) intersection() { placed_arm(); placed_ring_gear(); }
+if (T == 14) intersection() { placed_arm(); placed_center_pinion(); }
+if (T == 15) intersection() { placed_base(); placed_bracket(); }
+if (T == 16) intersection() { placed_magnet(RHO); placed_carriage(RHO); }      // magnet fits its pocket
+if (T == 17) intersection() { placed_pinion(); placed_bracket(); }
+if (T == 18) intersection() { placed_pinion(); motors(); }
+if (T == 19) intersection() { placed_bearing(); motors(); }
+if (T == 20) intersection() { placed_ring_gear(); motors(); }
+if (T == 21) intersection() { placed_bracket(); placed_top_plate(); }
+if (T == 22) intersection() { placed_base(); placed_ring_gear(); }
