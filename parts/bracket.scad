@@ -25,6 +25,16 @@ module Bracket() {
                     }
             }
         }
+        // hollow the bridge between the two motors, leaving a solid bar each side and a solid
+        // border (bridge_bar) outside the collar and plate rims
+        bridge_x0 = motor_sz / 2 + bracket_wall + bridge_bar;
+        bridge_hw = bracket_bridge_w / 2 - bridge_bar;
+        translate([0, 0, -1])
+            linear_extrude(bracket_t + 2)
+                offset(r=bridge_corner_r) offset(delta=-bridge_corner_r)
+                    translate([bridge_x0, -bridge_hw])
+                        square([r1 - 2 * bridge_x0, 2 * bridge_hw]);
+
         // hole encircling the lifted motor
         translate([0, 0, -1])
             linear_extrude(collar_h + 2)
