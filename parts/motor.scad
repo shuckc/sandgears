@@ -12,6 +12,11 @@ module Motor(L=motor_len) {
         cylinder(2, 22/2, 22/2);
         DShaft(shaft_len);
     }
+    // plug and cable exit: a keep-out block flush with the back face, reaching motor_plug_out beyond the side face
+    color("crimson")
+    rotate(motor_plug_ang)
+        translate([0, -motor_plug_w / 2, 0])
+            cube([motor_sz / 2 + motor_plug_out, motor_plug_w, motor_plug_h]);
 };
 
 Motor();

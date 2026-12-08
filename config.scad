@@ -21,6 +21,10 @@ brg_w  = 10;
 // NEMA 17 body, D-shaft: 5 mm round, 4.5 mm across the flat
 motor_sz   = 42.3;
 motor_len  = 45;
+motor_plug_w   = 16.5;   // cable plug on the back (z=0) end: width, height up the body
+motor_plug_h   = 10;
+motor_plug_out = 10;     // clear space beyond the side face for the cable to leave
+motor_plug_ang = -90;    // side the plug faces (deg from +X; -90 = -Y, away from the bridge)
 shaft_d    = 5;
 shaft_flat = 4.5;
 shaft_len  = 24;
