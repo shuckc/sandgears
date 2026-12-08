@@ -1,23 +1,21 @@
 include <../config.scad>
+use <profiles.scad>
 
-// Arm across the ring gear: two independent rails either side of a channel for the pinion and rack
-// (print two). Each rail end has a foot outside the rail that screws down onto the ring gear lip.
-// z=0 is the underside, x along the arm. Shown here as the pair in assembly position.
+// One rail of the arm, one piece, printed lying along X. Inner face at y=0, underside at z=0; the
+// outer edge is a diamond point that the carriage's skirts hook under. Two M3 bolts (one per end) go
+// down from a counterbore in the rail top through the ring gear lip into heat-set inserts in the gear.
 module Rail() {
     difference() {
-        union() {
-            translate([-arm_half, 0, 0])
-                cube([2 * arm_half, rail_w, rail_h]);
-            for (sx = [-1, 1])
-                translate([sx > 0 ? arm_half - arm_foot_l : -arm_half, rail_w - 1, 0])
-                    cube([arm_foot_l, arm_foot_w + 1, arm_foot_t]);
-        }
-        for (sx = [-1, 1], x = arm_screw_x)
-            translate([sx * x, arm_screw_y - arm_hw, 0]) {
+        translate([-arm_half, 0, 0])
+            rotate([90, 0, 90])
+                linear_extrude(arm_len)
+                    RailProfile();
+        for (sx = [-1, 1])
+            translate([sx * arm_bolt_x, rail_w / 2, 0]) {
                 translate([0, 0, -1])
-                    cylinder(h=arm_foot_t + 2, d=screw_d + screw_tol, $fn=24);
-                translate([0, 0, arm_foot_t - arm_screw_cb])
-                    cylinder(h=arm_screw_cb + 1, d=screw_head_d + screw_tol, $fn=32);
+                    cylinder(h=rail_h + 2, d=screw_d + screw_tol, $fn=24);
+                translate([0, 0, rail_h - arm_cb])
+                    cylinder(h=arm_cb + 1, d=screw_head_d + screw_tol, $fn=32);
             }
     }
 };
@@ -33,7 +31,7 @@ module Arm() {
     }
 };
 
-// Printing: one rail
+// Printing: one rail, as is
 module RailPrint() {
     color("slategray")
         Rail();

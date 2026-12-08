@@ -25,3 +25,9 @@ module RiserFootprint() {
                 offset(r=riser_round) offset(delta=-riser_round)
                     square([riser_d, riser_w]);
 }
+
+// Rail cross-section, y from the rail's inner face outwards, z up from its underside.
+// Outer edge is a diamond point, so the carriage's skirts can hook under it.
+module RailProfile() {
+    polygon([[0, 0], [rail_w, 0], [rail_w + rail_ridge, rail_h / 2], [rail_w, rail_h], [0, rail_h]]);
+}

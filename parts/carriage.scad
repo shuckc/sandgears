@@ -1,35 +1,67 @@
 include <../config.scad>
+use <profiles.scad>
 
-// Rack carriage (assembly orientation): origin on the magnet axis, z=0 is the plate underside.
-// A plate rides on the rail tops with skirts outside the rails; the rack hangs under it on the +Y side
-// of the pinion. The magnet sits in a pocket in the underside, over the pinion at radius 0.
+// Rack carriage (assembly orientation): origin on the magnet axis, z=0 is the underside of the legs.
+// An "H" from above: a leg over each rail, with a V-way skirt hooking under the rail's diamond edge so
+// it cannot lift off, joined by a crossbar near the front that holds the glued-in magnet (centred over
+// the pinion at radius 0) and a rear tie closing the far end. The rack hangs under the +Y leg beside
+// the pinion.
 module Carriage() {
-    plate_hw = arm_hw + rail_w + carriage_clr + car_skirt_w;
+    plate_hw = arm_hw + rail_w + rail_ridge + carriage_clr + car_skirt_w;
     c0 = rack_c0 - 2;
-    c1 = rack_c1 + 4;
+    c1 = max(rack_c1 + 4, car_front + car_lead);   // front end of the legs, a stub beyond the tie
     rack_z = car_z0 - cp_z0;
+    zr0 = -carriage_clr - rail_h;      // rail underside in carriage coordinates
+
+    // skirt cross-section on the +Y side: a block hugging the rail, less the clearance-offset rail
+    module skirt2d() {
+        difference() {
+            translate([arm_hw + rail_w - 1, zr0 + car_hook_z])
+                square([rail_ridge + car_skirt_w + carriage_clr + 1, -(zr0 + car_hook_z)]);
+            offset(delta=carriage_clr)
+                translate([arm_hw, zr0])
+                    RailProfile();
+        }
+    }
+    module skirt(x0, len) {
+        for (m = [0, 1])
+            mirror([0, m, 0])
+                translate([x0, 0, 0])
+                    rotate([90, 0, 90])
+                        linear_extrude(len)
+                            skirt2d();
+    }
+
     color("seagreen")
     difference() {
         union() {
-            // plate
+            // "H" from above: two legs along the rails and cross ties between them. The +Y leg reaches
+            // in over the rack's back so the rack hangs from it; the -Y leg just covers its rail.
+            translate([c0, cp_rack_y, 0])
+                cube([c1 - c0, plate_hw - cp_rack_y, car_plate_t]);
             translate([c0, -plate_hw, 0])
-                cube([c1 - c0, 2 * plate_hw, car_plate_t]);
-            // skirts, front and rear
-            for (sy = [-1, 1], x0 = [c1 - car_skirt_l, c0])
-                translate([x0, sy > 0 ? arm_hw + rail_w + carriage_clr : -plate_hw, -car_skirt_h])
-                    cube([car_skirt_l, car_skirt_w, car_skirt_h + 0.01]);
+                cube([c1 - c0, plate_hw - arm_hw, car_plate_t]);
+            // the H's crossbar, holding the magnet pocket
+            translate([-car_front, -plate_hw, 0])
+                cube([2 * car_front, 2 * plate_hw, car_plate_t]);
+            // rear tie, closing the open end of the H
+            translate([c0, -plate_hw, 0])
+                cube([car_tie_w, 2 * plate_hw, car_plate_t]);
+            // V-ways: the skirts hook under the rails' diamond edges along the whole length of each leg
+            skirt(c0, c1 - c0);
             // rack, teeth towards the pinion at -Y
             translate([(rack_c0 + rack_c1) / 2, cp_rack_y + rack_bottom, -rack_z / 2 + 0.01])
                 rack(mod=c_mod, teeth=rack_teeth, thickness=rack_z, bottom=rack_bottom, backlash=c_backlash,
                      orient=FWD, anchor=BOTTOM);
         }
-        // magnet pocket in the underside
-        translate([0, 0, -1])
-            cylinder(h=magnet_h + magnet_tol + 1, d=magnet_d + magnet_tol, $fn=48);
+        // magnet pocket in the top face of the front end, for gluing the magnet in
+        translate([0, 0, car_plate_t - magnet_pocket])
+            cylinder(h=magnet_pocket + 1, d=magnet_d + magnet_tol, $fn=64);
     }
 };
 
-// Printing orientation: plate on the bed, rack and skirts up (pocket opens upward, no overhang)
+// Printing orientation: tops of the legs and ties on the bed, rack and skirts up (the magnet pocket opens onto the bed,
+// its 1.5 mm floor is a bridge)
 module CarriagePrint() {
     translate([0, 0, car_plate_t])
         rotate([180, 0, 0])
