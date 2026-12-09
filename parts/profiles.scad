@@ -31,3 +31,25 @@ module RiserFootprint() {
 module RailProfile() {
     polygon([[0, 0], [rail_w, 0], [rail_w + rail_ridge, rail_h / 2], [rail_w, rail_h], [0, rail_h]]);
 }
+
+// The strip between the two motors (lifted motor on the axis, driving motor at x=r1): a solid bar each side
+// and at the ends round a rounded-rectangle cutout. The bracket's bridge and the raised pad on the base share it.
+module BridgeOutline2d() {
+    bridge_x0 = motor_sz / 2 + bracket_wall + bridge_bar;
+    bridge_hw = bracket_bridge_w / 2 - bridge_bar;
+    difference() {
+        translate([0, -bracket_bridge_w / 2])
+            square([r1, bracket_bridge_w]);
+        offset(r=bridge_corner_r) offset(delta=-bridge_corner_r)
+            translate([bridge_x0, -bridge_hw])
+                square([r1 - 2 * bridge_x0, 2 * bridge_hw]);
+    }
+}
+
+// Outside contour of the bracket round one motor: the rim (bracket_wall) plus a lug at each corner post.
+// The bracket's collar and plate and the base's supporting pad share it, so the pad narrows between the posts
+// exactly as the bracket does.
+module MotorRimOutline2d() {
+    offset(delta=bracket_wall) MotorProfile();
+    RiserFootprint();
+}

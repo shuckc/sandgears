@@ -19,15 +19,13 @@ module riser_axes_3d() {
                 children();
 }
 
-// Strip around the base of one motor, thickened to support the risers
+// Pad round the base of one motor, thickened to support the risers; its outside is the bracket's rim outline,
+// so it narrows between the posts
 module Pad() {
     linear_extrude(base_pad_h)
-        union() {
-            difference() {
-                offset(delta=base_pad_w) MotorProfile();
-                MotorProfile();
-            }
-            RiserFootprint();
+        difference() {
+            MotorRimOutline2d();
+            MotorProfile();
         }
 }
 
@@ -64,6 +62,15 @@ module Base() {
                 linear_extrude(base_depth + 2)
                     base_slots2d();
         }
+        // the bracket's bridge outline echoed on the base, raised bridge_rise above the plate
+        translate([0, 0, -0.01])
+            linear_extrude(bridge_rise + 0.01)
+                difference() {
+                    BridgeOutline2d();
+                    // keep the motor footprints clear: the bridge strip runs under the collars, not the motors
+                    MotorProfile();
+                    translate([r1, 0]) MotorProfile();
+                }
         Pad();
         translate([r1, 0, 0])
             Pad();

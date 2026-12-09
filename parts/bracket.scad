@@ -10,31 +10,16 @@ module Bracket() {
         union() {
             // collar around the lifted motor
             linear_extrude(collar_h)
-                union() {
-                    offset(delta=bracket_wall) MotorProfile();
-                    RiserFootprint();
-                }
-            // bridge + plate over the driving motor
+                MotorRimOutline2d();
+            // bridge, thinner than the rest, hollowed between the two motors
+            linear_extrude(bridge_t)
+                BridgeOutline2d();
+            // plate over the driving motor
             linear_extrude(bracket_t) {
-                translate([0, -bracket_bridge_w / 2])
-                    square([r1, bracket_bridge_w]);
                 translate([r1, 0])
-                    union() {
-                        offset(delta=bracket_wall) MotorProfile();
-                        RiserFootprint();
-                    }
+                    MotorRimOutline2d();
             }
         }
-        // hollow the bridge between the two motors, leaving a solid bar each side and a solid
-        // border (bridge_bar) outside the collar and plate rims
-        bridge_x0 = motor_sz / 2 + bracket_wall + bridge_bar;
-        bridge_hw = bracket_bridge_w / 2 - bridge_bar;
-        translate([0, 0, -1])
-            linear_extrude(bracket_t + 2)
-                offset(r=bridge_corner_r) offset(delta=-bridge_corner_r)
-                    translate([bridge_x0, -bridge_hw])
-                        square([r1 - 2 * bridge_x0, 2 * bridge_hw]);
-
         // hole encircling the lifted motor
         translate([0, 0, -1])
             linear_extrude(collar_h + 2)

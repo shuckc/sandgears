@@ -7,7 +7,6 @@ base_depth = 2;
 
 // Base plate, thickened to base_pad_t in a strip around each motor to support the risers
 base_pad_t = 5;
-base_pad_w = 10;
 base_pad_h = base_pad_t - base_depth;   // height of the pad above the plate's top face
 
 // Both motors hang from their milled (front) faces only; motor_clear is the gap under the driving motor
@@ -103,6 +102,8 @@ bridge_corner_r  = 5;      // corner radius of the bridge cutout
 bracket_sq_tol   = 0.3;    // clearance of the hole on the lifted motor body
 bracket_z0       = motor_len + m2_h;
 collar_h         = m1_h + motor_len - bracket_z0;
+bridge_t         = 3;      // thickness of the bridge strip between the motors (the collar and plate stay bracket_t)
+bridge_rise      = 1;      // the same outline is raised this far above the base plate, under the bridge
 assert(collar_h > bracket_t, "Collar is lower than the bracket plate");
 
 // NEMA 17 body has chamfered corners; the risers nest against them to resist rotation about Z
