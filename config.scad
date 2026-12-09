@@ -51,7 +51,7 @@ ring_web_drop  = 5;    // the web between the hub and the rim is this much thinn
 ring_boss_r    = 6;    // full-height boss round each arm bolt, so the insert pockets keep their depth
 ring_slot_deg  = 20;   // angular span of the window between each pair of arm bolts, centred on the X axis
 g2_lip_t  = 2.5;   // lip on the large gear, resting on the bearing's outer race face
-g2_lip_id = 96;    // lip bore: must stay clear of the inner race (outer race ID is about 94-95)
+g2_lip_id = 97.08; // lip bore: must stay clear of the inner race and its seal; the outer race is 1.70 thick, so the lip lands on its OD side only (96 touched the seal)
 
 r1 = gear_dist(mod=g_mod, teeth1=g1_teeth, teeth2=g2_teeth, helical=g_helical,
                backlash=g_backlash);
