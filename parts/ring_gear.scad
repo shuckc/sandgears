@@ -31,16 +31,19 @@ module ring_window2d(deg) {
 }
 
 // All the windows. Either side of the X axis (the arm bolts, and the pinion mesh at 0 degrees) stays solid
-// except for a slot between each pair of bolts; the top and bottom arcs are windows split by a spoke.
+// except for a slot between each pair of bolts. The top and bottom arcs are each split by a spoke on the Y axis,
+// and each half of that again by a spoke midway, so four spokes per side of the Y axis share the arc between the
+// solid sectors. Spokes are ring_spoke_deg wide, with radial edges, so wider outwards.
 module ring_windows2d() {
-    span = 90 - ring_solid_deg - ring_spoke_deg / 2;     // window edge to spoke edge
-    mid = ring_solid_deg + span / 2;
+    s = ring_spoke_deg;
+    p = 45 + ring_solid_deg / 2 - s / 4;      // centre of the middle spoke: puts the two windows of each quadrant at equal widths
     for (mx = [0, 1])
         mirror([mx, 0])
             for (my = [0, 1])
                 mirror([0, my])
-                    rotate(mid)
-                        ring_window2d(span);
+                    for (w = [[ring_solid_deg, p - s / 2], [p + s / 2, 90 - s / 2]])
+                        rotate((w[0] + w[1]) / 2)
+                            ring_window2d(w[1] - w[0]);
     // between each pair of arm bolts
     for (mx = [0, 1])
         mirror([mx, 0])

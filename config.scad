@@ -44,12 +44,12 @@ brg_seat_ch = 1;     // 45 degree lead-in chamfer on the seat's open edge, to st
 // sector either side (round the arm bolts and the pinion mesh); the windows between are split by a spoke.
 ring_hub_w     = 2;
 ring_rim_w     = 2;
-ring_solid_deg = 30;   // half-angle of the solid sector either side of the X axis
-ring_spoke_deg = 7;    // angular width of the spoke between the top (and bottom) windows
+ring_solid_deg = 23.4; // angle from the X axis to the first top/bottom window; the arm bolts sit at about 18.9, so the spoke between this and the slot edge is centred on them
+ring_spoke_deg = 4.39;  // angular width of each spoke: 4 mm as a chord at the hub ring (the fillets widen it a little)
 ring_window_r  = 3;    // corner radius of the windows
 ring_web_drop  = 5;    // the web between the hub and the rim is this much thinner than the gear, recessed from the bearing face
-ring_boss_r    = 6;    // full-height boss round each arm bolt, so the insert pockets keep their depth
-ring_slot_deg  = 20;   // angular span of the window between each pair of arm bolts, centred on the X axis
+ring_boss_wall = 2;    // plastic round each insert pocket, in the full-height boss that keeps the pocket its depth
+ring_slot_deg  = 29;   // angular span of the window between each pair of arm bolts, centred on the X axis (leaves the bolt spoke about 10 mm wide at the bolts)
 g2_lip_t  = 2.5;   // lip on the large gear, resting on the bearing's outer race face
 g2_lip_id = 97.08; // lip bore: must stay clear of the inner race and its seal; the outer race is 1.70 thick, so the lip lands on its OD side only (96 touched the seal)
 
@@ -249,6 +249,7 @@ assert(rail_h - arm_cb >= arm_wall, "Rail counterbore leaves too thin a floor");
 arm_R  = sqrt(arm_bolt_x ^ 2 + arm_bolt_y ^ 2);
 arm_th = atan2(arm_bolt_y, arm_bolt_x);
 arm_ins_r = arm_insert_d / 2;
+ring_boss_r    = arm_ins_r + ring_boss_wall;   // full-height boss round each arm bolt
 assert(arm_R - arm_ins_r - (brg_od / 2 + brg_fit / 2) >= arm_wall, "Rail insert pocket too close to the bearing seat");
 assert(g2_root_d / 2 - arm_R - arm_ins_r >= arm_wall, "Rail insert pocket too close to the tooth roots");
 assert(arm_R * sin(arm_th - ring_slot_deg / 2) - arm_ins_r >= arm_wall, "Rail insert pocket too close to the slot between the bolt pair");
