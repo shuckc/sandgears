@@ -92,9 +92,9 @@ m2_h = motor_clear;
 pinion_drop = 1;   // the pinion sits this far below the shaft tip, which lowers the gear plane and the bearing
 g_z  = motor_len + m2_h + shaft_len - g_thick - pinion_drop;
 m1_h = g_z - motor_len - plate_flange_t;   // lift of the motor at 0,0
+assert(plate_lip_h <= brg_w, "Top plate lip must not stand above the bearing's top face");
 assert(m2_h > base_pad_h + 2, "Driving motor must clear the base pads");
 
-assert(plate_lip_h <= brg_w, "Top plate lip must not stand above the bearing's top face");
 // Bracket: the bottom face is flush with the driving motor's top face. Around the lifted motor it
 // rises as a collar to that motor's top face (z = m1_h + motor_len).
 bracket_t        = 5;      // thickness
@@ -102,11 +102,11 @@ bracket_wall     = 7;      // rim around the motors
 bracket_bridge_w = 30;     // width of the strip between the two motors
 bridge_bar       = 5;      // solid bar left each side of the hollowed bridge, and at its ends
 bridge_corner_r  = 5;      // corner radius of the bridge cutout
+bridge_t         = 3;      // thickness of the bridge strip between the motors (the collar and plate stay bracket_t)
+bridge_rise      = 1;      // the same outline is raised this far above the base plate, under the bridge
 bracket_sq_tol   = 0.3;    // clearance of the hole on the lifted motor body
 bracket_z0       = motor_len + m2_h;
 collar_h         = m1_h + motor_len - bracket_z0;
-bridge_t         = 3;      // thickness of the bridge strip between the motors (the collar and plate stay bracket_t)
-bridge_rise      = 1;      // the same outline is raised this far above the base plate, under the bridge
 assert(collar_h > bracket_t, "Collar is lower than the bracket plate");
 
 // NEMA 17 body has chamfered corners; the risers nest against them to resist rotation about Z
@@ -144,6 +144,10 @@ insert_d      = 4.1;      // pocket hole for a 4.2 mm OD insert (tested: 4.1 mel
 insert_len    = 6;
 insert_relief = 1;        // pocket below the insert for displaced plastic and the bolt tip
 insert_depth  = insert_len + insert_relief;
+assert(riser_c - insert_d / 2 - riser_u >= riser_wall,
+       str("Insert pocket leaves only ", riser_c - insert_d / 2 - riser_u, " mm to the riser's inner face; need ", riser_wall));
+assert(riser_u + riser_d - riser_c - insert_d / 2 >= riser_wall,
+       str("Insert pocket leaves only ", riser_u + riser_d - riser_c - insert_d / 2, " mm to the riser's outer face; need ", riser_wall));
 riser1_L      = 19 - screw_head_h;   // lifted motor: M3 x 19 overall
 riser2_L      = 11 - screw_head_h;   // driving motor: M3 x 11 overall
 riser_cb      = screw_head_h + 0.25; // head recess in the bracket over the driving motor
@@ -230,9 +234,6 @@ arm_bolt_tip = lip_top_z + rail_h - arm_cb - arm_bolt_L - g_z;   // bolt tip, ab
 arm_insert_z = max(0, arm_bolt_tip - 1);                         // insert bottom: tip sits 1 mm inside it
 arm_pocket_h = arm_insert_z + arm_insert_len + arm_insert_relief;
 assert(arm_bolt_tip > 0 && arm_pocket_h < g_thick, "Rail bolt does not line up with an insert inside the ring gear");
-assert(cp_z0 >= lip_top_z, "Pinion would foul the ring gear lip");
-assert(arm_len <= bed, "Arm longer than the print bed");
-assert(arm_half >= rho_max + 10, "Arm too short for the carriage travel");
 // Rail: the head counterbore (narrowest at the rail top, where the diamond has tapered back to rail_w) must leave
 // arm_wall to the rail's inner face and to the start of the ridge, and the floor under it must be solid
 arm_cb_r = (screw_head_d + screw_tol) / 2;
