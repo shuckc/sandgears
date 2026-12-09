@@ -11,7 +11,7 @@ module Rail() {
                 linear_extrude(arm_len)
                     RailProfile();
         for (sx = [-1, 1])
-            translate([sx * arm_bolt_x, rail_w / 2, 0]) {
+            translate([sx * arm_bolt_x, rail_bolt_u, 0]) {
                 translate([0, 0, -1])
                     cylinder(h=rail_h + 2, d=screw_d + screw_tol, $fn=24);
                 translate([0, 0, rail_h - arm_cb])

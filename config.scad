@@ -211,7 +211,12 @@ rack_c1      = 6;                                                    // rack end
 rack_c0      = rack_c1 - rack_teeth * cp_pitch;
 arm_hw       = cp_rack_y + rack_bottom + rail_gap;                   // half channel width between rails
 rho_mesh     = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // a carriage position where the rack teeth line up with the pinion at spin 0
-arm_bolt_y   = arm_hw + rail_w / 2;                                  // rail centreline
+// Rail bolt pattern, fixed: the ring gear's insert pockets and the rails' bolt holes must stay compatible
+// whatever the rack, pinion or rail dimensions do. The position is constrained (insert and counterbore walls,
+// below), never derived: arm_bolt_x along the arm, arm_bolt_y from the arm axis to each rail's bolt line.
+arm_bolt_y   = 21.27;
+rail_bolt_u  = arm_bolt_y - arm_hw;                                  // bolt line, from the rail's inner face
+arm_wall     = 1;                                                    // minimum plastic round an insert pocket or counterbore
 
 lip_top_z    = g_z + g_thick + g2_lip_t;
 shaft_tip_z  = m1_h + motor_len + shaft_len;
@@ -226,3 +231,22 @@ assert(arm_bolt_tip > 0 && arm_pocket_h < g_thick, "Rail bolt does not line up w
 assert(cp_z0 >= lip_top_z, "Pinion would foul the ring gear lip");
 assert(arm_len <= bed, "Arm longer than the print bed");
 assert(arm_half >= rho_max + 10, "Arm too short for the carriage travel");
+// Rail: the head counterbore (narrowest at the rail top, where the diamond has tapered back to rail_w) must leave
+// arm_wall to the rail's inner face and to the start of the ridge, and the floor under it must be solid
+arm_cb_r = (screw_head_d + screw_tol) / 2;
+assert(rail_bolt_u - arm_cb_r >= arm_wall,
+       str("Rail counterbore leaves only ", rail_bolt_u - arm_cb_r, " mm to the rail's inner face; need ", arm_wall));
+assert(rail_w - rail_bolt_u - arm_cb_r >= arm_wall,
+       str("Rail counterbore leaves only ", rail_w - rail_bolt_u - arm_cb_r, " mm to the rail's outer edge; need ", arm_wall));
+assert(rail_h - arm_cb >= arm_wall, "Rail counterbore leaves too thin a floor");
+// Ring gear: the insert pocket must leave arm_wall to the bearing seat, the tooth roots and the edges of the
+// windows either side of the bolt pair (the slot between the pair, and the first top/bottom window).
+// Distances to the straight window edges are taken square to the edge, which holds while the foot of the
+// perpendicular falls within the window's radial span (true here).
+arm_R  = sqrt(arm_bolt_x ^ 2 + arm_bolt_y ^ 2);
+arm_th = atan2(arm_bolt_y, arm_bolt_x);
+arm_ins_r = arm_insert_d / 2;
+assert(arm_R - arm_ins_r - (brg_od / 2 + brg_fit / 2) >= arm_wall, "Rail insert pocket too close to the bearing seat");
+assert(g2_root_d / 2 - arm_R - arm_ins_r >= arm_wall, "Rail insert pocket too close to the tooth roots");
+assert(arm_R * sin(arm_th - ring_slot_deg / 2) - arm_ins_r >= arm_wall, "Rail insert pocket too close to the slot between the bolt pair");
+assert(arm_R * sin(ring_solid_deg - arm_th) - arm_ins_r >= arm_wall, "Rail insert pocket too close to the lightening window");
