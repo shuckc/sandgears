@@ -11,7 +11,12 @@ module motors() { placed_motor1(); placed_motor2(); }
 if (T == 1)  intersection() { placed_base(); motors(); }
 if (T == 2)  intersection() { placed_bracket(); motors(); }
 if (T == 3)  intersection() { placed_top_plate(); placed_motor1(); }
-if (T == 4)  intersection() { placed_top_plate(); placed_bearing(); }
+// the lip is a deliberate push fit in the bearing bore (modelled 0.3 over, prints about 0.4 under): ignore
+// that thin shell, flag anything else
+if (T == 4)  difference() {
+    intersection() { placed_top_plate(); placed_bearing(); }
+    translate([0, 0, g_z - 0.5]) cylinder(h=brg_w + 1, r=brg_id / 2 + 0.2, $fn=128);
+}
 if (T == 5)  intersection() { placed_top_plate(); placed_center_pinion(); }
 if (T == 6)  intersection() { placed_ring_gear(); placed_bearing(); }
 if (T == 7)  intersection() { placed_ring_gear(); placed_pinion(); }

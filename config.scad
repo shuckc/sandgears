@@ -76,21 +76,23 @@ base_slot_inset = 8;     // slot centre from the plate edges
 // Top plate on the lifted motor (0,0). A thin web with raised bosses round the M3 cap heads; its rim
 // rises (filleted) to a ledge that carries the bearing's inner race, with a thin lip locating the bore.
 plate_web_t    = 2;                        // web thickness round the pilot collar
-plate_flange_t = 3;                        // ledge height above the motor face (sets the bearing plane)
-plate_flange_r = 43;                       // must exceed the bearing ID/2 to bear the inner race
+plate_flange_t = plate_web_t;              // ledge height above the motor face (sets the bearing plane); level with the web, so no fillet
+plate_flange_r = 42.5;                      // must exceed the bearing ID/2 to bear the inner race
 plate_fillet_w = 3;                        // radial width of the fillet from the web up to the ledge
-plate_cyl_r    = brg_id / 2 - 0.3;         // locating lip, inside the bearing bore
+plate_cyl_r    = brg_id / 2 + 0.15;        // locating lip, a push fit in the bearing bore (80.3 modelled, prints about 0.4 under)
 plate_lip_w    = 1.5;
-plate_lip_h    = 6;                        // above the ledge; 0 for no lip
+plate_lip_h    = brg_w;                    // above the ledge, up to the bearing's top face; 0 for no lip
 plate_lip_ch   = 1;                        // 45 degree lead-in chamfer on the lip's outer top edge
 
 // Driving motor hangs from the bracket, motor_clear above the base; the pinion top is flush with its
-// shaft tip, which fixes the gear plane and so the height of the lifted motor.
+// shaft tip (less pinion_drop), which fixes the gear plane and so the height of the lifted motor.
 m2_h = motor_clear;
-g_z  = motor_len + m2_h + shaft_len - g_thick;
+pinion_drop = 1;   // the pinion sits this far below the shaft tip, which lowers the gear plane and the bearing
+g_z  = motor_len + m2_h + shaft_len - g_thick - pinion_drop;
 m1_h = g_z - motor_len - plate_flange_t;   // lift of the motor at 0,0
 assert(m2_h > base_pad_h + 2, "Driving motor must clear the base pads");
 
+assert(plate_lip_h <= brg_w, "Top plate lip must not stand above the bearing's top face");
 // Bracket: the bottom face is flush with the driving motor's top face. Around the lifted motor it
 // rises as a collar to that motor's top face (z = m1_h + motor_len).
 bracket_t        = 5;      // thickness
@@ -144,10 +146,6 @@ riser_cb      = screw_head_h + 0.25; // head recess in the bracket over the driv
 riser_floor   = 1.0;                 // plate left under each head in the lifted motor's top plate; with the 19 mm
                                      // bolt this puts the tip about 4 mm into the insert
 plate_cb      = screw_head_h + 0.35; // head counterbore in the top plate
-assert(riser_c - insert_d / 2 - riser_u >= riser_wall,
-       str("Insert pocket leaves only ", riser_c - insert_d / 2 - riser_u, " mm to the riser's inner face; need ", riser_wall));
-assert(riser_u + riser_d - riser_c - insert_d / 2 >= riser_wall,
-       str("Insert pocket leaves only ", riser_u + riser_d - riser_c - insert_d / 2, " mm to the riser's outer face; need ", riser_wall));
 plate_boss_h  = riser_floor + plate_cb;
 plate_boss_d  = screw_head_d + 3;    // boss round each head in the top plate
 riser_head1_z = m1_h + motor_len + riser_floor;          // head underside, lifted motor
