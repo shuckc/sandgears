@@ -28,7 +28,7 @@ motor_plug_ang = -90;    // side the plug faces (deg from +X; -90 = -Y, away fro
 shaft_d    = 5;
 shaft_flat = 4.5;
 shaft_len  = 24;
-shaft_tol  = 0.1;  // clearance on the gear bore
+shaft_tol  = 0.2;  // clearance on the gear bore (0.1 printed 4.9 against a 4.99 shaft)
 
 // Herringbone gear pair (BOSL2). Centre distance r1 follows from the tooth counts.
 //   Pinion (g1) on the motor at x=r1; large gear (g2) sits on the bearing's outer race at 0,0.
