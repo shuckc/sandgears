@@ -38,14 +38,17 @@ g_helical = 30;
 g_thick   = 10;    // face width; equal to the bearing width
 g_backlash = 0.15;
 g2_wall   = 3;     // min. rim between the bearing OD and the large gear's tooth roots
-brg_fit   = 0.1;   // clearance of the large gear bore on the bearing OD
+brg_fit   = 0.35;  // large gear bore over the bearing OD (measured 100.00), modelled oversize because the print shrinks about 0.4% (80.3 -> 80.00, 77.3 -> 76.92), so 100.35 should print at about 100.0. First print: untested
+brg_seat_ch = 1;     // 45 degree lead-in chamfer on the seat's open edge, to start the bearing in
 // Lightening windows in the ring gear: hub wall round the bearing seat, rim under the teeth, and a solid
 // sector either side (round the arm bolts and the pinion mesh); the windows between are split by a spoke.
-ring_hub_w     = 5;
-ring_rim_w     = 7;
+ring_hub_w     = 2;
+ring_rim_w     = 2;
 ring_solid_deg = 30;   // half-angle of the solid sector either side of the X axis
 ring_spoke_deg = 7;    // angular width of the spoke between the top (and bottom) windows
 ring_window_r  = 3;    // corner radius of the windows
+ring_web_drop  = 5;    // the web between the hub and the rim is this much thinner than the gear, recessed from the bearing face
+ring_boss_r    = 6;    // full-height boss round each arm bolt, so the insert pockets keep their depth
 ring_slot_deg  = 20;   // angular span of the window between each pair of arm bolts, centred on the X axis
 g2_lip_t  = 2.5;   // lip on the large gear, resting on the bearing's outer race face
 g2_lip_id = 96;    // lip bore: must stay clear of the inner race (outer race ID is about 94-95)
@@ -249,3 +252,6 @@ assert(arm_R - arm_ins_r - (brg_od / 2 + brg_fit / 2) >= arm_wall, "Rail insert 
 assert(g2_root_d / 2 - arm_R - arm_ins_r >= arm_wall, "Rail insert pocket too close to the tooth roots");
 assert(arm_R * sin(arm_th - ring_slot_deg / 2) - arm_ins_r >= arm_wall, "Rail insert pocket too close to the slot between the bolt pair");
 assert(arm_R * sin(ring_solid_deg - arm_th) - arm_ins_r >= arm_wall, "Rail insert pocket too close to the lightening window");
+assert(cp_z0 >= lip_top_z, "Pinion would foul the ring gear lip");
+assert(arm_len <= bed, "Arm longer than the print bed");
+assert(arm_half >= rho_max + 10, "Arm too short for the carriage travel");

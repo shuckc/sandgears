@@ -9,11 +9,15 @@ module ring_gear_teeth() {
               herringbone=true, backlash=g_backlash, anchor=BOTTOM, spin=0);
 }
 
+// Radii of the web between the hub round the bearing seat and the rim under the teeth
+ring_r_in  = brg_od / 2 + brg_fit / 2 + ring_hub_w;
+ring_r_out = g2_root_d / 2 - ring_rim_w;
+
 // Lightening window between the hub and the rim: an annular sector `deg` degrees wide, centred on the
 // +X axis. Rotate it into place; mirror it for the other sides.
 module ring_window2d(deg) {
-    r0 = brg_od / 2 + brg_fit / 2 + ring_hub_w;
-    r1 = g2_root_d / 2 - ring_rim_w;
+    r0 = ring_r_in;
+    r1 = ring_r_out;
     h = deg / 2;
     R = 2 * r1;
     offset(r=ring_window_r) offset(delta=-ring_window_r)
@@ -43,6 +47,20 @@ module ring_windows2d() {
             ring_window2d(ring_slot_deg);
 }
 
+// The web's footprint, less a full-height boss round each arm bolt: recessed from the bearing face, leaving
+// the hub round the seat and the rim under the teeth at the full width of the gear
+module ring_web_recess2d() {
+    difference() {
+        difference() {
+            circle(r=ring_r_out, $fn=180);
+            circle(r=ring_r_in, $fn=180);
+        }
+        for (sx = [-1, 1], sy = [-1, 1])
+            translate([sx * arm_bolt_x, sy * arm_bolt_y])
+                circle(r=ring_boss_r, $fn=48);
+    }
+}
+
 module RingGear() {
     color("steelblue")
     difference() {
@@ -61,9 +79,15 @@ module RingGear() {
         translate([0, 0, -1])
             linear_extrude(g_thick + g2_lip_t + 2)
                 ring_windows2d();
-        // bearing seat
+        // thinner web, recessed from the bearing face (the top as printed, so nothing to bridge)
+        translate([0, 0, -1])
+            linear_extrude(ring_web_drop + 1)
+                ring_web_recess2d();
+        // bearing seat, with a lead-in chamfer on its open edge (the bottom face, the top as printed)
         translate([0, 0, -1])
             cylinder(h=g_thick + 1, d=brg_od + brg_fit, $fn=128);
+        translate([0, 0, -0.01])
+            cylinder(h=brg_seat_ch + 0.01, d1=brg_od + brg_fit + 2 * brg_seat_ch + 0.02, d2=brg_od + brg_fit, $fn=128);
         // arm bolts: a pocket for an M3 heat-set insert, opening on the bottom face (the printed top) and
         // running up to just above where the insert sits, then a clearance hole through to the lip
         for (sx = [-1, 1], sy = [-1, 1])
