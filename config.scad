@@ -104,7 +104,8 @@ collar_h         = m1_h + motor_len - bracket_z0;
 assert(collar_h > bracket_t, "Collar is lower than the bracket plate");
 
 // NEMA 17 body has chamfered corners; the risers nest against them to resist rotation about Z
-motor_chamfer = 5;         // leg length of each corner chamfer (check against your motor)
+motor_diag    = 54;        // across opposite chamfer faces; measured up to 53.93, flats slightly under 42 (datasheet: 42.3 max)
+motor_chamfer = motor_sz - motor_diag / sqrt(2);   // leg length of each corner chamfer (4.12)
 motor_hole_sp = 31;        // mounting hole square
 pilot_d       = 22;        // motor pilot boss
 pilot_tol     = 0.5;
@@ -126,8 +127,11 @@ riser_d     = 11;          // radial depth (along the diagonal)
 riser_w     = 13;          // width across the chamfer
 riser_gap   = 0.3;         // clearance to the motor chamfer
 riser_round = 1.5;
-riser_u     = (motor_sz - motor_chamfer) / sqrt(2) + riser_gap;  // inner face, along the diagonal
-riser_c     = riser_u + riser_d / 2;                             // bolt axis, along the diagonal
+riser_u     = (motor_sz - motor_chamfer) / sqrt(2) + riser_gap;  // inner face, along the diagonal: from the motor only
+// The bolt axis is fixed: base, bracket and top plate must stay hole-compatible whatever the motor
+// dimensions do. It is constrained (insert wall, below), never derived.
+riser_c     = 32.80;       // bolt axis, distance from the motor axis along the diagonal
+riser_wall  = 1;           // minimum plastic between an insert pocket and the riser's inner / outer edge
 // Riser bolts: eight M3 cap-head bolts into M3x6x4.2 heat-set inserts pushed in from the riser tops, so the
 // bracket comes off easily; with eight of them there is plenty of clamp.
 insert_d      = 4.1;      // pocket hole for a 4.2 mm OD insert (tested: 4.1 melts in cleanly)
@@ -140,6 +144,10 @@ riser_cb      = screw_head_h + 0.25; // head recess in the bracket over the driv
 riser_floor   = 1.0;                 // plate left under each head in the lifted motor's top plate; with the 19 mm
                                      // bolt this puts the tip about 4 mm into the insert
 plate_cb      = screw_head_h + 0.35; // head counterbore in the top plate
+assert(riser_c - insert_d / 2 - riser_u >= riser_wall,
+       str("Insert pocket leaves only ", riser_c - insert_d / 2 - riser_u, " mm to the riser's inner face; need ", riser_wall));
+assert(riser_u + riser_d - riser_c - insert_d / 2 >= riser_wall,
+       str("Insert pocket leaves only ", riser_u + riser_d - riser_c - insert_d / 2, " mm to the riser's outer face; need ", riser_wall));
 plate_boss_h  = riser_floor + plate_cb;
 plate_boss_d  = screw_head_d + 3;    // boss round each head in the top plate
 riser_head1_z = m1_h + motor_len + riser_floor;          // head underside, lifted motor
