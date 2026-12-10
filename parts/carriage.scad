@@ -3,13 +3,13 @@ use <profiles.scad>
 
 // Rack carriage (assembly orientation): origin on the magnet axis, z=0 is the underside of the legs.
 // An "H" from above: a leg over each rail, with a V-way skirt hooking under the rail's diamond edge so
-// it cannot lift off, joined by a crossbar near the front that holds the glued-in magnet (centred over
+// it cannot lift off, joined by a crossbar near the front that holds the pressed-in magnet (centred over
 // the pinion at radius 0) and a rear tie closing the far end. The rack hangs under the +Y leg beside
 // the pinion.
 module Carriage() {
     plate_hw = arm_hw + rail_w + rail_ridge + carriage_clr + car_skirt_w;
     c0 = rack_c0 - 2;
-    c1 = max(rack_c1 + 4, car_front + car_lead);   // front end of the legs, a stub beyond the tie
+    c1 = rack_c1;                                  // front end of the legs, where the rack ends
     rack_z = car_z0 - cp_z0;
     zr0 = -carriage_clr - rail_h;      // rail underside in carriage coordinates
 
@@ -54,14 +54,16 @@ module Carriage() {
                 rack(mod=c_mod, teeth=rack_teeth, thickness=rack_z, bottom=rack_bottom, backlash=c_backlash,
                      orient=FWD, anchor=BOTTOM);
         }
-        // magnet pocket in the top face of the front end, for gluing the magnet in
-        translate([0, 0, car_plate_t - magnet_pocket])
+        // magnet pocket in the underside of the front end, the magnet a press fit from that face
+        translate([0, 0, -1])
             cylinder(h=magnet_pocket + 1, d=magnet_d + magnet_tol, $fn=64);
+        translate([0, 0, -0.01])
+            cylinder(h=magnet_ch + 0.01, d1=magnet_d + magnet_tol + 2 * magnet_ch, d2=magnet_d + magnet_tol, $fn=64);
     }
 };
 
-// Printing orientation: tops of the legs and ties on the bed, rack and skirts up (the magnet pocket opens onto the bed,
-// its 1.5 mm floor is a bridge)
+// Printing orientation: tops of the legs and ties on the bed, rack and skirts up (the magnet pocket opens upwards,
+// under a floor on the bed)
 module CarriagePrint() {
     translate([0, 0, car_plate_t])
         rotate([180, 0, 0])

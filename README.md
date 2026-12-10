@@ -27,12 +27,12 @@ inserts, 4x M3 rail bolts into M3x6 inserts in the ring gear, 8x motor mounting 
 
 Modelled on the Dune Weaver "pro" arm. Two one-piece rails with diamond ("<__>") outer edges lie across the
 ring gear, each bolted down with two M3 bolts into heat-set inserts pushed into the gear's printed top. A rack
-carriage rides on the rails, its skirts hooking under the diamond edges so it cannot lift off, with a 22 x 6 mm
-disc magnet glued into a pocket in its front end. A small pinion on the lifted motor's shaft drives the rack, so
+carriage rides on the rails, its skirts hooking under the diamond edges so it cannot lift off, with a 15 x 3 mm
+disc magnet pressed into a pocket in its underside. A small pinion on the lifted motor's shaft drives the rack, so
 the magnet radius follows (pinion angle - arm angle) and the ring gear sets the polar angle.
 
 The rack tail sweeps out the far side of the centre, so the arm must be about 2 x reach + 24 mm long. The arm is
-250 mm (`arm_len`, limited by the 256 mm Bambu A1 bed), giving a magnet-axis reach of 109 mm (the 22 mm magnet then reaches 120 mm).
+250 mm (`arm_len`, limited by the 256 mm Bambu A1 bed), giving a magnet-axis reach of 109 mm (the 15 mm magnet then reaches 116 mm).
 
 ## Layout
 

@@ -175,7 +175,7 @@ bracket_half = max(motor_sz / 2 + bracket_wall, (riser_u + riser_d + riser_w / 2
 // (pinion angle - arm angle). Carriage origin c=0 is the magnet axis, which sits on the arm's centreline.
 c_mod        = 1.5;
 cp_teeth     = 14;            // pinion on the lifted motor shaft
-cp_thick     = 8;
+cp_thick     = 6;
 c_backlash   = 0.1;           // pinion and rack
 rack_bottom  = 6;             // pitch line to the back of the rack
 rack_h       = 4.5;           // tooth height used for clearances (1.25 * mod + addendum, rounded)
@@ -198,22 +198,24 @@ arm_bolt_L   = 19 - screw_head_h;   // M3 cap-head bolts, 19 mm overall
 arm_insert_d      = 4.1;      // pocket hole for a 4.2 mm OD insert (tested)
 arm_insert_len    = 6;
 arm_insert_relief = 1;        // pocket above the insert, for displaced plastic and the insert's seating
-car_plate_t  = 7;             // thick enough for the magnet pocket plus a floor
+car_plate_t  = 4;             // the magnet pocket plus a floor over it
 car_skirt_w  = 3;
 car_tie_w    = 12;            // rear tie closing the far end of the carriage, along the rails
 car_lead     = 6;             // legs continue this far in front of the magnet crossbar
 car_hook_z   = 2;             // skirt bottom above the arm underside, so the skirt hooks under the ridge
-magnet_d     = 22;            // glued into a pocket in the top of the carriage's front end
-magnet_h     = 6;
-magnet_tol   = 0.3;           // pocket clearance (glue gap), on the diameter
-magnet_proud = 0.5;           // magnet face stands this far above the carriage top, nearer the table
-magnet_pocket = magnet_h - magnet_proud;   // pocket depth
+magnet_d     = 15;            // pressed into a pocket in the carriage's underside (the rack's face), flush with it
+magnet_h     = 3;
+magnet_tol   = 0.1;           // press fit: pocket this much over the magnet's diameter (small holes print under)
+magnet_ch    = 0.5;           // lead-in chamfer on the pocket's mouth
+magnet_pocket = magnet_h;     // pocket depth: the magnet's face is flush with the underside
+assert(car_plate_t - magnet_pocket >= 0.8, "Carriage floor over the magnet under 0.8 mm");
 car_front    = magnet_d / 2 + magnet_tol / 2 + 3;   // front end of the carriage, from the magnet axis
 
 cp_pitch     = c_mod * PI;
 cp_rack_y    = gear_dist(mod=c_mod, teeth1=cp_teeth, teeth2=0);     // pinion axis to rack pitch line
-rack_teeth   = ceil((rho_max + 12) / cp_pitch);
-rack_c1      = 6;                                                    // rack end towards the magnet
+rack_c1      = car_front + car_lead;                                 // rack runs to the carriage's front end, so the pinion stays
+                                                                     // engaged if the motor over-runs past the centre
+rack_teeth   = ceil((rho_max + 6 + rack_c1) / cp_pitch);             // tail end as before: rack_c0 = -(rho_max + 6) at the nearest tooth
 rack_c0      = rack_c1 - rack_teeth * cp_pitch;
 arm_hw       = cp_rack_y + rack_bottom + rail_gap;                   // half channel width between rails
 rho_mesh     = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // a carriage position where the rack teeth line up with the pinion at spin 0

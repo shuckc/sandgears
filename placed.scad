@@ -24,4 +24,4 @@ module placed_center_pinion() { translate([0, 0, cp_z0]) CenterPinion(); }
 module placed_arm() { translate([0, 0, lip_top_z]) Arm(); }
 // rho: magnet radius from the centre
 module placed_carriage(rho) { translate([rho, 0, car_z0]) Carriage(); }
-module placed_magnet(rho) { translate([rho, 0, car_z0 + car_plate_t - magnet_pocket]) Magnet(); }
+module placed_magnet(rho) { translate([rho, 0, car_z0]) Magnet(); }
