@@ -4,7 +4,8 @@ use <profiles.scad>
 // Bearing seat: sits on the bracket's collar, round the lifted motor, under the top plate; z=0 is its bottom face.
 // A disc seat_t thick, with the motor hole and the riser bolts through it (they secure and locate it), carrying an
 // annular ledge for the bearing's inner race and a thin lip that locates the bearing bore. The top plate sits in the
-// pocket the ledge leaves, level with the ledge. The ledge and lip run unbroken.
+// pocket the ledge leaves, level with the ledge. The ledge and lip run unbroken; a cut through the disc under the top
+// plate's wire hole lets the switch wires drop out downwards.
 module BearingSeat() {
     color("slategray")
     difference() {
@@ -28,6 +29,13 @@ module BearingSeat() {
             rotate(a)
                 translate([riser_c, 0, -1])
                     cylinder(h=seat_t + 2, d=screw_d + screw_tol, $fn=32);
+        // wire drop: through the disc under the plate's wire hole, short of the lip, so the wires leave downwards
+        intersection() {
+            translate([0, -sw_w / 2, -1])
+                cube([seat_r, sw_slot_y1 + sw_w / 2, seat_t + 2]);
+            translate([0, 0, -1])
+                cylinder(h=seat_t + 2, r=seat_pocket_r - 1, $fn=128);
+        }
     }
 };
 

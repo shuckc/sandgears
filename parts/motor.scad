@@ -9,7 +9,7 @@ module Motor(L=motor_len) {
         MotorProfile();
     color("gray")
     translate([0, 0, L]) {
-        cylinder(2, 22/2, 22/2);
+        cylinder(motor_lip_h, motor_lip_d / 2, motor_lip_d / 2);
         DShaft(shaft_len);
     }
     // plug and cable exit: a keep-out block flush with the back face, reaching motor_plug_out beyond the side face

@@ -20,10 +20,47 @@ brg_w  = 10;
 // NEMA 17 body, D-shaft: 5 mm round, 4.5 mm across the flat
 motor_sz   = 42.3;
 motor_len  = 45;
+motor_lip_d  = 22;       // locating lip on the front face
+motor_lip_h  = 2;
 motor_plug_w   = 16.5;   // cable plug on the back (z=0) end: width, height up the body
 motor_plug_h   = 10;
 motor_plug_out = 10;     // clear space beyond the side face for the cable to leave
 motor_plug_ang = -90;    // side the plug faces (deg from +X; -90 = -Y, away from the bridge)
+// WK1-X micro switch (mktechnic.com), 'bend toward left' legs, straight 13.5 mm lever. Body axes: X along the
+// length, Y through the mounting holes, z=0 the legs' face. Lever heights are measured, not on the drawing.
+sw_l         = 12.8;   // body length
+sw_w         = 5.8;    // body thickness (along the mounting holes)
+sw_h         = 5.8;    // body height, legs' face to lever pivot face
+sw_hole_d    = 2;      // two mounting holes
+sw_hole_sp   = 6.5;    // between hole centres
+sw_hole_z    = 2;      // hole centre above the legs' face
+sw_leg_sp    = 5.15;   // legs at -sp, 0, +sp
+sw_leg_w     = 0.8;
+sw_leg_t     = 0.6;
+sw_leg_drop  = 3.5;    // legs below the body before they bend
+sw_leg_out   = 4;      // bent length beyond the body face, toward -Y
+sw_pivot_in  = 0.8;    // lever pivot inset from the body's end
+sw_lever_len = 13.5;   // from the pivot at the body's left end
+sw_lever_w   = 4;
+sw_lever_t   = 0.3;
+sw_lever_x   = 4.3;    // button position from the left end of the body
+sw_free_h     = 10;    // lever tip top above the body's bottom: free,
+sw_op_h       = 8.55;  // at the operating point (switch trips going down),
+sw_rel_h      = 9;     // and where it resets going up. Measured, a few grammes of load
+function sw_lever_ang(h) = asin((h - sw_h - sw_lever_t) / sw_lever_len);   // lever angle for its tip height h
+sw_lip_gap     = 0.5;   // switch body's face nearest the shaft, clear of the 22 mm locating lip
+sw_contact_gap = 1;     // legs' underside above the motor's top face
+sw_cx          = motor_lip_d / 2 + sw_lip_gap + sw_l / 2;     // switch centre, on the +X side of the motor top
+sw_z0          = motor_len + sw_contact_gap + sw_leg_drop;    // switch legs' face (world z, motor back face at 0)
+// M2 x 3 x 3.2 heat-set inserts (3 long, 3.2 OD) in the switch fixture's wall, pushed in from the rear
+m2_insert_d      = 3.1;   // pocket hole, as the M3's 4.1 for a 4.2 OD
+m2_insert_len    = 3;
+m2_insert_relief = 1;     // pocket beyond the insert for displaced plastic
+m2_clear_d       = 2.4;   // bolt clearance through the wall's floor
+sw_floor         = 1;     // wall between the pocket and the switch
+sw_wall_t        = sw_floor + m2_insert_len + m2_insert_relief;
+sw_ledge         = 1;     // shelf from the wall under the switch body, its underside carrying the lever's load down through the plate
+assert(sw_floor >= 1, "Switch wall floor under 1 mm");
 shaft_d    = 5;
 shaft_flat = 4.5;
 shaft_len  = 24;
@@ -90,6 +127,7 @@ seat_lip_h     = brg_w;                    // above the ledge, up to the bearing
 seat_lip_ch    = 1;                        // 45 degree lead-in chamfer on the lip's outer top edge
 seat_pocket_r  = seat_lip_r - seat_lip_w;  // the plate sits in here
 plate_clip_r   = seat_pocket_r - 0.3;      // the plate's outline is trimmed to this, clear of the lip
+plate_hole_bar = 3;                        // plate kept round the switch wires' hole: at its far end (up to the seat's lip) and either side
 
 // Driving motor hangs from the bracket, motor_clear above the base; the pinion top is flush with its
 // shaft tip (less pinion_drop), which fixes the gear plane and so the height of the lifted motor.
@@ -132,6 +170,7 @@ motor_thread  = screw_t_len - 3.1;   // usable thread depth: driven home, 3.1 mm
 // same head recess as the bracket has over the driving motor.
 plate_m3_boss_h = screw_floor + screw_recess;
 plate_m3_boss_d = screw_head_d + screw_tol + 3;
+sw_slot_y1 = motor_hole_sp / 2 - plate_m3_boss_d / 2 - 1;   // switch wire slot in the plate and seat: up to the motor screw boss
 
 // Risers: four per motor on the base, at the chamfered corners, up to the bracket underside.
 riser_d     = 11;          // radial depth (along the diagonal)
