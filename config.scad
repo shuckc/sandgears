@@ -134,6 +134,7 @@ seat_lip_w     = 1.5;
 seat_lip_h     = brg_w;                    // above the ledge, up to the bearing's top face; 0 for no lip
 seat_lip_ch    = 1;                        // 45 degree lead-in chamfer on the lip's outer top edge
 seat_pocket_r  = seat_lip_r - seat_lip_w;  // the plate sits in here
+seat_win_r     = 2;                        // corner radius of the lightening windows through the seat's disc (their inner faces are the top plate's outline)
 plate_clip_clr = 1.5;                      // clearance from the plate's trimmed outline to the seat's lip
 plate_clip_r   = seat_pocket_r - plate_clip_clr;   // the plate's outline is trimmed to this circle, which the +X web follows between the motor screw bosses
 plate_hole_bar = 3;                        // plate kept round the switch wires' hole: at its far end (the trimmed arc) and either side

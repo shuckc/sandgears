@@ -53,3 +53,41 @@ module MotorRimOutline2d() {
     offset(delta=bracket_wall) MotorProfile();
     RiserFootprint();
 }
+
+// Web outline: the bracket's rim outline, with the +X side filled out between the diagonals through the motor screw
+// bosses (the lugs' axes), all trimmed to the circle plate_clip_r. The edge there is one arc from lug to lug, running
+// on round the lugs' ends, with no inside corner.
+// The bracket's rim outline trimmed to the circle plate_clip_r: the plate's outline on every side but +X, and the same
+// on the four sides of the bearing seat's windows.
+module plate_rim_outline2d() {
+    intersection() {
+        MotorRimOutline2d();
+        circle(r=plate_clip_r, $fn=128);
+    }
+}
+
+module plate_outline2d() {
+    R = 2 * plate_clip_r;
+    intersection() {
+        union() {
+            MotorRimOutline2d();
+            polygon([[0, 0], [R * cos(-45), R * sin(-45)], [R * cos(45), R * sin(45)]]);
+        }
+        circle(r=plate_clip_r, $fn=128);
+    }
+}
+
+// The hole through the top plate for the switch's wires: from the switch wall's inner face (projected along +Y) out to
+// plate_hole_bar short of the plate's arc, from the wall's side to the motor screw boss, outside the ring kept round
+// the pilot hole. The bearing seat's window under it has its inner faces on the same lines.
+module plate_wire_hole2d() {
+    x_in = sw_cx - sw_l / 2;
+    difference() {
+        intersection() {
+            translate([x_in, -sw_w / 2])
+                square([plate_clip_r - x_in, sw_slot_y1 + sw_w / 2]);
+            circle(r=plate_clip_r - plate_hole_bar, $fn=128);
+        }
+        circle(d=plate_ring_od, $fn=96);
+    }
+}

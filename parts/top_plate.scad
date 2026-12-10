@@ -13,20 +13,6 @@ use <profiles.scad>
 // The two M2 bolts go from the front through the switch's mounting holes, through the wall's floor and into the
 // inserts; the body's underside rests on a ledge off the wall.
 
-// Web outline: the bracket's rim outline, with the +X side filled out between the diagonals through the motor screw
-// bosses (the lugs' axes), all trimmed to the circle plate_clip_r. The edge there is one arc from lug to lug, running
-// on round the lugs' ends, with no inside corner.
-module plate_outline2d() {
-    R = 2 * plate_clip_r;
-    intersection() {
-        union() {
-            MotorRimOutline2d();
-            polygon([[0, 0], [R * cos(-45), R * sin(-45)], [R * cos(45), R * sin(45)]]);
-        }
-        circle(r=plate_clip_r, $fn=128);
-    }
-}
-
 module TopPlate() {
     z_sw = sw_z0 - motor_len;          // switch legs' face, in plate coordinates
     x_in = sw_cx - sw_l / 2;           // the wall's inner face, nearest the axle
@@ -65,17 +51,10 @@ module TopPlate() {
                 }
             // wire hole: from the wall's inner face (projected along +Y) out to plate_hole_bar short of the arc, from the
             // wall's side to the motor screw boss
-            difference() {
-                intersection() {
-                    translate([x_in, -sw_w / 2, -1])
-                        cube([plate_clip_r - x_in, sw_slot_y1 + sw_w / 2, plate_web_t + 2]);
-                    translate([0, 0, -1])
-                        cylinder(h=plate_web_t + 2, r=plate_clip_r - plate_hole_bar, $fn=128);
-                }
-                // the ring round the pilot hole stays whole
-                translate([0, 0, -2])
-                    cylinder(h=plate_web_t + 4, d=plate_ring_od, $fn=96);
-            }
+            // (the ring round the pilot hole stays whole)
+            translate([0, 0, -1])
+                linear_extrude(plate_web_t + 2)
+                    plate_wire_hole2d();
         }
         // switch wall behind the switch (-Y side), with a ledge under the body's rear edge that the body sits on
         // (clear of the legs, which are at the middle of the body's thickness); both stand right down to the motor's
