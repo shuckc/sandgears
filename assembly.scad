@@ -2,6 +2,19 @@ include <config.scad>
 use <parts/screw.scad>
 use <placed.scad>
 
+/* [Pose] */
+arm_angle = 0;      // [-180:5:180] arm (and ring gear) angle, degrees
+rho       = 49.4;   // [-15:0.5:109] magnet radius from the centre, mm (the switch trips at 0; 49.4 is about where the rack's teeth mesh the pinion at rest, rho_mesh in config.scad)
+/* [Hidden] */
+
+// Gear angles that follow from the pose. The ring gear turns with the arm; the driving pinion meshes with it, so turns
+// the other way, g2_teeth / g1_teeth times as far. The centre pinion's turn relative to the arm moves the carriage along it
+// (one revolution is cp_teeth tooth pitches, and the carriage moves outwards as the pinion turns clockwise), so
+// its absolute angle is the arm's plus that. All three are zero at arm_angle = 0 with the carriage at rho_mesh, where the
+// parts are modelled meshing.
+pinion_angle  = -arm_angle * g2_teeth / g1_teeth;
+centre_angle  = arm_angle - (rho - rho_mesh) / (cp_pitch * cp_teeth) * 360;
+
 echo(str("r1=", r1, "  PCD1=", g1_pcd, "  PCD2=", g2_pcd, "  ratio=", g2_teeth / g1_teeth, ":1"));
 
 // Riser bolts (M3 cap head, into heat-set inserts in the riser tops): lengths come from config.scad
@@ -25,11 +38,15 @@ translate([0, 0, m1_h + motor_len])
         translate([sx * motor_hole_sp / 2, sy * motor_hole_sp / 2, screw_floor])
             Screw();
 placed_bearing();
-placed_ring_gear();
+rotate(arm_angle)
+    placed_ring_gear();
 
 // Driving motor, hanging from the bracket, with pinion
 placed_motor2();
-placed_pinion();
+translate([r1, 0, 0])
+    rotate(pinion_angle)
+        translate([-r1, 0, 0])
+            placed_pinion();
 
 // Bracket
 placed_bracket();
@@ -46,10 +63,9 @@ for (x = [0, r1], a = [45, 135, 225, 315])
                 Screw(L=x > 0 ? riser2_L : riser1_L);
 
 // Radial carriage: pinion on the lifted motor's shaft, arm screwed to the ring gear lip, carriage on the rails.
-// arm_angle rotates the arm (with the ring gear); rho is the magnet radius from the centre.
-arm_angle = 0;
-rho       = rho_mesh;
-placed_center_pinion();
+// (arm_angle and rho are set at the top of the file)
+rotate(centre_angle)
+    placed_center_pinion();
 placed_switch(rho);
 placed_cone(rho);
 rotate(arm_angle) {
