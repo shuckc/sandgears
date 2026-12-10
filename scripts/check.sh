@@ -50,6 +50,8 @@ CLASH=(
   "switch and cone / arm, reach 0|32|0"
   "switch and cone / top plate, reach 0|33|0"
   "switch and cone / bearing seat, reach 0|34|0"
+  "switch and cone / lifted motor, reach 0|35|0"
+  "switch and cone / lifted motor, over-run|35|-15"
 )
 
 # read a config value through OpenSCAD, so the checks follow config.scad

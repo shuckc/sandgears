@@ -48,4 +48,5 @@ if (T == 30) intersection() { placed_switch(RHO); rotate(90) placed_carriage(RHO
 if (T == 31) intersection() { homing(); placed_center_pinion(); }
 if (T == 32) intersection() { homing(); placed_arm(); }
 if (T == 33) intersection() { homing(); placed_top_plate(); }
+if (T == 35) intersection() { homing(); placed_motor1(); }
 if (T == 34) intersection() { homing(); placed_bearing_seat(); }

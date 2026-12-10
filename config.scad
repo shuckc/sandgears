@@ -52,9 +52,11 @@ function sw_lever_ang(h) = asin((h - sw_h - sw_lever_t) / sw_lever_len);   // le
 // Homing cone: floats on the lifted motor's shaft between the switch lever and the centre pinion. Its flat
 // underside rests on the lever tip, which springs it up; a radial push on the slope (narrowing upward)
 // drives it down onto the lever.
-cone_bore      = 5.5;   // on the 5 mm shaft
+cone_bore      = 5.4;   // on the 5 mm shaft (5.5 printed loose)
 cone_h         = 3;
 cone_lip       = 0.8;   // vertical wall at the rim, so the print's edge doesn't thin to nothing
+cone_sleeve_h  = 9;     // sleeve down the shaft from the cone's underside, printed with it, to guide the sliding
+cone_sleeve_wall = 1.5;
 sw_lip_gap     = 0.5;   // switch body's face nearest the shaft, clear of the 22 mm locating lip
 sw_contact_gap = 1;     // legs' underside above the motor's top face
 sw_cx          = motor_lip_d / 2 + sw_lip_gap + sw_l / 2;     // switch centre, on the +X side of the motor top
