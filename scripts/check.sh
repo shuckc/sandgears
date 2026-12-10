@@ -43,6 +43,13 @@ CLASH=(
   "top plate / bearing seat|26|"
   "bearing seat / motors|27|"
   "bearing seat / carriage at reach 0|28|0"
+  "switch / carriage, arm at -90, reach 0|29|0"
+  "switch / carriage, arm at -90, over-run|29|-8"
+  "switch / carriage, arm at +90, reach 0|30|0"
+  "switch and cone / centre pinion, reach 0|31|0"
+  "switch and cone / arm, reach 0|32|0"
+  "switch and cone / top plate, reach 0|33|0"
+  "switch and cone / bearing seat, reach 0|34|0"
 )
 
 # read a config value through OpenSCAD, so the checks follow config.scad

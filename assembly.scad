@@ -50,6 +50,8 @@ for (x = [0, r1], a = [45, 135, 225, 315])
 arm_angle = 0;
 rho       = rho_mesh;
 placed_center_pinion();
+placed_switch(rho);
+placed_cone(rho);
 rotate(arm_angle) {
     placed_arm();
     placed_carriage(rho);

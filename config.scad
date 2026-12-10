@@ -48,6 +48,13 @@ sw_free_h     = 10;    // lever tip top above the body's bottom: free,
 sw_op_h       = 8.55;  // at the operating point (switch trips going down),
 sw_rel_h      = 9;     // and where it resets going up. Measured, a few grammes of load
 function sw_lever_ang(h) = asin((h - sw_h - sw_lever_t) / sw_lever_len);   // lever angle for its tip height h
+
+// Homing cone: floats on the lifted motor's shaft between the switch lever and the centre pinion. Its flat
+// underside rests on the lever tip, which springs it up; a radial push on the slope (narrowing upward)
+// drives it down onto the lever.
+cone_bore      = 5.5;   // on the 5 mm shaft
+cone_h         = 3;
+cone_lip       = 0.8;   // vertical wall at the rim, so the print's edge doesn't thin to nothing
 sw_lip_gap     = 0.5;   // switch body's face nearest the shaft, clear of the 22 mm locating lip
 sw_contact_gap = 1;     // legs' underside above the motor's top face
 sw_cx          = motor_lip_d / 2 + sw_lip_gap + sw_l / 2;     // switch centre, on the +X side of the motor top
@@ -221,6 +228,8 @@ c_mod        = 1.5;
 cp_teeth     = 14;            // pinion on the lifted motor shaft
 cp_thick     = 6;
 c_backlash   = 0.1;           // pinion and rack
+cp_od         = 2 * outer_radius(mod=c_mod, teeth=cp_teeth);   // pinion tip diameter
+cone_d_top     = cp_od;     // homing cone: top at the pinion's tooth tips (bottom is cone_d_bot)
 rack_bottom  = 6;             // pitch line to the back of the rack
 rack_h       = 4.5;           // tooth height used for clearances (1.25 * mod + addendum, rounded)
 bed          = 256;           // Bambu Lab A1 bed, the arm must print straight on it
@@ -262,6 +271,26 @@ rack_c1      = car_front + car_lead;                                 // rack run
 rack_teeth   = ceil((rho_max + 6 + rack_c1) / cp_pitch);             // tail end as before: rack_c0 = -(rho_max + 6) at the nearest tooth
 rack_c0      = rack_c1 - rack_teeth * cp_pitch;
 arm_hw       = cp_rack_y + rack_bottom + rail_gap;                   // half channel width between rails
+cone_rail_gap = 1.5;                                                  // the cone turns inside the arm's rails: largest cone that clears them
+cone_d_bot   = 2 * (arm_hw - cone_rail_gap);
+// Homing ramp: a wedge under the rack's back (solid part, behind the tooth roots), hanging below the pinion's bottom
+// face towards the cone. Its shallow end is ramp_x0 (carriage x); it deepens by ramp_z over ramp_len then stays that
+// deep to the carriage's front end. ramp_x0 puts the switch's trip point at the magnet over the spindle (rho = 0);
+// homing.scad checks it.
+ramp_len     = 10;
+ramp_z       = 3;
+ramp_x0      = -4.4;
+ramp_y0      = cp_rack_y + 2;
+ramp_y1      = cp_rack_y + rack_bottom;
+
+// How far the ramp pushes the cone down for the magnet at radius r: the deepest any point of the ramp's footprint
+// reaches below the cone's free top surface there (the cone is rigid, so it goes down by that much).
+cone_gap = (motor_len + shaft_len - cp_thick) - (sw_z0 + sw_free_h + cone_h);   // free cone top to the pinion's (and rack's) bottom face
+function cone_top(r) = cone_h - max(0, r - cone_d_top / 2) * (cone_h - cone_lip) / ((cone_d_bot - cone_d_top) / 2);   // free top surface above the cone's bottom
+function ramp_drop(xc) = xc < ramp_x0 ? 0 : min((xc - ramp_x0) / ramp_len, 1) * ramp_z;
+function cone_down(r) = max(concat([0], [for (xc = [ramp_x0 : 0.25 : rack_c1], yc = [ramp_y0 : 0.5 : ramp_y1])
+    let (rr = norm([r + xc, yc]))
+    if (rr <= cone_d_bot / 2) ramp_drop(xc) - cone_gap - (cone_h - cone_top(rr))]));
 rho_mesh     = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // a carriage position where the rack teeth line up with the pinion at spin 0
 // Rail bolt pattern, fixed: the ring gear's insert pockets and the rails' bolt holes must stay compatible
 // whatever the rack, pinion or rail dimensions do. The position is constrained (insert and counterbore walls,
@@ -276,6 +305,8 @@ cp_z0        = shaft_tip_z - cp_thick;                              // pinion to
 rail_top_z   = shaft_tip_z + 1;
 car_z0       = rail_top_z + carriage_clr;                           // carriage plate underside
 rail_h       = rail_top_z - lip_top_z;
+assert(cp_z0 - ramp_z >= lip_top_z + 0.3, "Homing ramp would foul the ring gear lip");
+assert(ramp_x0 + ramp_len <= rack_c1, "Homing ramp must finish before the carriage's front end");
 arm_bolt_tip = lip_top_z + rail_h - arm_cb - arm_bolt_L - g_z;   // bolt tip, above the gear's underside
 arm_insert_z = max(0, arm_bolt_tip - 1);                         // insert bottom: tip sits 1 mm inside it
 arm_pocket_h = arm_insert_z + arm_insert_len + arm_insert_relief;

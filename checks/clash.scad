@@ -41,3 +41,11 @@ if (T == 25) intersection() { placed_bracket(); placed_bearing_seat(); }
 if (T == 26) intersection() { placed_top_plate(); placed_bearing_seat(); }
 if (T == 27) intersection() { placed_bearing_seat(); motors(); }
 if (T == 28) intersection() { placed_bearing_seat(); placed_carriage(RHO); }
+// homing switch and cone: with the arm turned right round (the ramp sweeps the lever), the cone clear of the pinion and rails
+module homing() { placed_switch(RHO); placed_cone(RHO); }
+if (T == 29) intersection() { placed_switch(RHO); rotate(-90) placed_carriage(RHO); }
+if (T == 30) intersection() { placed_switch(RHO); rotate(90) placed_carriage(RHO); }
+if (T == 31) intersection() { homing(); placed_center_pinion(); }
+if (T == 32) intersection() { homing(); placed_arm(); }
+if (T == 33) intersection() { homing(); placed_top_plate(); }
+if (T == 34) intersection() { homing(); placed_bearing_seat(); }
