@@ -49,12 +49,11 @@ sw_op_h       = 8.55;  // at the operating point (switch trips going down),
 sw_rel_h      = 9;     // and where it resets going up. Measured, a few grammes of load
 function sw_lever_ang(h) = asin((h - sw_h - sw_lever_t) / sw_lever_len);   // lever angle for its tip height h
 
-// Homing cone: floats on the lifted motor's shaft between the switch lever and the centre pinion. Its flat
-// underside rests on the lever tip, which springs it up; a radial push on the slope (narrowing upward)
-// drives it down onto the lever.
-cone_bore      = 5.4;   // on the 5 mm shaft (5.5 printed loose)
+// Homing disk (the cone_* parameters): floats on the lifted motor's shaft between the switch lever and the centre
+// pinion. Its flat underside rests on the lever tip, which springs it up; the carriage's ramp pushes it down onto the
+// lever.
+cone_bore      = 5.35;  // on the 5 mm shaft (5.5 and 5.4 printed loose, 5.3 a push fit)
 cone_h         = 3;
-cone_lip       = 0.8;   // vertical wall at the rim, so the print's edge doesn't thin to nothing
 cone_sleeve_h  = 9;     // sleeve down the shaft from the cone's underside, printed with it, to guide the sliding
 cone_sleeve_wall = 1.5;
 sw_lip_gap     = 0.5;   // switch body's face nearest the shaft, clear of the 22 mm locating lip
@@ -237,7 +236,8 @@ cp_teeth     = 14;            // pinion on the lifted motor shaft
 cp_thick     = 6;
 c_backlash   = 0.1;           // pinion and rack
 cp_od         = 2 * outer_radius(mod=c_mod, teeth=cp_teeth);   // pinion tip diameter
-cone_d_top     = cp_od;     // homing cone: top at the pinion's tooth tips (bottom is cone_d_bot)
+cone_extra     = 3;         // the homing disk reaches this far past the pinion's tooth tips, so it stays under the ramp's solid back and well over the lever
+cone_d         = cp_od + 2 * cone_extra;   // homing disk diameter
 rack_bottom  = 6;             // pitch line to the back of the rack
 rack_h       = 4.5;           // tooth height used for clearances (1.25 * mod + addendum, rounded)
 bed          = 256;           // Bambu Lab A1 bed, the arm must print straight on it
@@ -279,26 +279,27 @@ rack_c1      = car_front + car_lead;                                 // rack run
 rack_teeth   = ceil((rho_max + 6 + rack_c1) / cp_pitch);             // tail end as before: rack_c0 = -(rho_max + 6) at the nearest tooth
 rack_c0      = rack_c1 - rack_teeth * cp_pitch;
 arm_hw       = cp_rack_y + rack_bottom + rail_gap;                   // half channel width between rails
-cone_rail_gap = 1.5;                                                  // the cone turns inside the arm's rails: largest cone that clears them
-cone_d_bot   = 2 * (arm_hw - cone_rail_gap);
-// Homing ramp: a wedge under the rack's back (solid part, behind the tooth roots), hanging below the pinion's bottom
-// face towards the cone. Its shallow end is ramp_x0 (carriage x); it deepens by ramp_z over ramp_len then stays that
-// deep to the carriage's front end. ramp_x0 puts the switch's trip point at the magnet over the spindle (rho = 0);
-// homing.scad checks it.
-ramp_len     = 10;
+assert(cone_d / 2 <= arm_hw - 1, "Homing disk would foul the arm's rails");
+// Homing ramp: a solid wedge bar under the rack (from the tooth tips back to the rack's back, the tooth gaps filled),
+// hanging below the pinion's bottom face towards the disk. Its shallow end is ramp_x0 (carriage x); it deepens by
+// ramp_z over ramp_len then stays that deep to the carriage's front end. ramp_len puts the switch's trip point at the
+// magnet over the spindle (rho = 0); homing.scad checks it.
 ramp_z       = 3;
-ramp_x0      = -4.4;
-ramp_y0      = cp_rack_y + 2;
+ramp_y0      = cp_rack_y - c_mod;    // the rack's tooth tips
+ramp_y_root  = cp_rack_y + 1.25 * c_mod;   // tooth roots: beyond this the rack is solid and the pinion is not
 ramp_y1      = cp_rack_y + rack_bottom;
 
-// How far the ramp pushes the cone down for the magnet at radius r: the deepest any point of the ramp's footprint
-// reaches below the cone's free top surface there (the cone is rigid, so it goes down by that much).
+// How far the ramp pushes the disk down for the magnet at radius r: the deepest any point of the ramp's footprint
+// over the disk reaches below its free top face (the disk is rigid, so it goes down by that much).
 cone_gap = (motor_len + shaft_len - cp_thick) - (sw_z0 + sw_free_h + cone_h);   // free cone top to the pinion's (and rack's) bottom face
-function cone_top(r) = cone_h - max(0, r - cone_d_top / 2) * (cone_h - cone_lip) / ((cone_d_bot - cone_d_top) / 2);   // free top surface above the cone's bottom
+ramp_x0  = rack_c1 - 2.5 * cp_pitch;   // the lead-in starts above the middle of a rack tooth (tooth centres are rack_c1 - (k + 1/2) pitch)
+// length for the trip (the disk down sw_free_h - sw_op_h) to come with the magnet over the spindle: at rho = 0 the ramp
+// meets the disk's rim at the tooth tips, x = sqrt(r^2 - tip_y^2), and must be that deep there
+ramp_len = ramp_z * (sqrt((cone_d / 2) ^ 2 - ramp_y0 ^ 2) - ramp_x0) / (sw_free_h - sw_op_h + cone_gap);
 function ramp_drop(xc) = xc < ramp_x0 ? 0 : min((xc - ramp_x0) / ramp_len, 1) * ramp_z;
-function cone_down(r) = max(concat([0], [for (xc = [ramp_x0 : 0.25 : rack_c1], yc = [ramp_y0 : 0.5 : ramp_y1])
+function cone_down(r) = max(concat([0], [for (xc = [ramp_x0 : 0.05 : rack_c1], yc = [ramp_y0 : 1 : ramp_y1])
     let (rr = norm([r + xc, yc]))
-    if (rr <= cone_d_bot / 2) ramp_drop(xc) - cone_gap - (cone_h - cone_top(rr))]));
+    if (rr <= cone_d / 2) ramp_drop(xc) - cone_gap]));
 rho_mesh     = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // a carriage position where the rack teeth line up with the pinion at spin 0
 // Rail bolt pattern, fixed: the ring gear's insert pockets and the rails' bolt holes must stay compatible
 // whatever the rack, pinion or rail dimensions do. The position is constrained (insert and counterbore walls,

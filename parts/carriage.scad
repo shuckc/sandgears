@@ -53,13 +53,16 @@ module Carriage() {
             translate([(rack_c0 + rack_c1) / 2, cp_rack_y + rack_bottom, -rack_z / 2 + 0.01])
                 rack(mod=c_mod, teeth=rack_teeth, thickness=rack_z, bottom=rack_bottom, backlash=c_backlash,
                      orient=FWD, anchor=BOTTOM);
-            // homing ramp under the rack's back, hanging towards the cone below the pinion: shallow at ramp_x0,
-            // ramp_z deep after ramp_len, then that deep to the front end
-            translate([0, ramp_y1, 0])
-                rotate([90, 0, 0])
-                    linear_extrude(ramp_y1 - ramp_y0)
-                        polygon([[ramp_x0, -rack_z + 0.01], [ramp_x0 + ramp_len, -rack_z - ramp_z],
-                                 [c1, -rack_z - ramp_z], [c1, -rack_z + 0.01]]);
+            // homing ramp: a solid bar under the rack, tooth tips to back (tooth gaps filled), hanging towards the disk
+            // below the pinion's bottom face: shallow at ramp_x0, ramp_z deep after ramp_len, then that deep to the front
+            // end. Under the pinion (up to the tooth roots) its top stops at the pinion's bottom face; behind the roots it
+            // joins the rack's back.
+            for (seg = [[ramp_y0, ramp_y_root, 0], [ramp_y_root, ramp_y1, 0.01]])
+                translate([0, seg[1], 0])
+                    rotate([90, 0, 0])
+                        linear_extrude(seg[1] - seg[0])
+                            polygon([[ramp_x0, -rack_z + seg[2]], [ramp_x0 + ramp_len, -rack_z - ramp_z],
+                                     [c1, -rack_z - ramp_z], [c1, -rack_z + seg[2]]]);
         }
         // magnet pocket in the underside of the front end, the magnet a press fit from that face
         translate([0, 0, -1])
