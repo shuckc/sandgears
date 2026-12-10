@@ -18,7 +18,8 @@ second NEMA 17 with a herringbone pinion.
 | Base plate with 4 risers per motor (M3 heat-set insert pockets) and diagonal M3 slots for mounting in an enclosure | `parts/base.scad` |
 | Bracket (collar round the lifted motor, plate over the driving motor) | `parts/bracket.scad` |
 | Radial carriage: 2x rail (`parts/arm.scad`), rack carriage (`parts/carriage.scad`), centre pinion (`parts/center_pinion.scad`) | see below |
-| Top plate (retains the lifted motor, carries the bearing's inner race) | `parts/top_plate.scad` |
+| Top plate (retains the lifted motor, holds the homing switch) | `parts/top_plate.scad` |
+| Bearing seat (between the bracket and the top plate: carries the bearing's inner race) | `parts/bearing_seat.scad` |
 
 Bought parts: 2x NEMA 17 (`parts/motor.scad`), 1x 80x100x10 bearing (`parts/bearing.scad`), 8x M3 riser bolts into M3x6 heat-set
 inserts, 4x M3 rail bolts into M3x6 inserts in the ring gear, 8x motor mounting screws (see `fasteners.md` for the stock).

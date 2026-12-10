@@ -15,7 +15,7 @@ CLASH=(
   "base / motors|1|"
   "bracket / motors|2|"
   "top plate / lifted motor|3|"
-  "top plate / bearing|4|"
+  "bearing seat / bearing|4|"
   "top plate / centre pinion|5|"
   "ring gear / bearing|6|"
   "ring gear / pinion|7|"
@@ -37,6 +37,12 @@ CLASH=(
   "ring gear / motors|20|"
   "bracket / top plate|21|"
   "base / ring gear|22|"
+  "top plate / bearing|23|"
+  "ring gear / bearing seat|24|"
+  "bracket / bearing seat|25|"
+  "top plate / bearing seat|26|"
+  "bearing seat / motors|27|"
+  "bearing seat / carriage at reach 0|28|0"
 )
 
 # read a config value through OpenSCAD, so the checks follow config.scad

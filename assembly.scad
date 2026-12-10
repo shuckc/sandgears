@@ -18,6 +18,7 @@ placed_base();
 // Lifted motor at the arm's rotation axis, top plate, bearing + large gear around it
 placed_motor1();
 placed_top_plate();
+placed_bearing_seat();
 // screws clamping the plate to the lifted motor
 translate([0, 0, m1_h + motor_len])
     for (sx = [-1, 1], sy = [-1, 1])

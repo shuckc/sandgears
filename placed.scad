@@ -6,6 +6,7 @@ use <parts/ring_gear.scad>
 use <parts/base.scad>
 use <parts/bracket.scad>
 use <parts/top_plate.scad>
+use <parts/bearing_seat.scad>
 use <parts/center_pinion.scad>
 use <parts/arm.scad>
 use <parts/carriage.scad>
@@ -16,6 +17,7 @@ module placed_base() { Base(); }
 module placed_motor1() { translate([0, 0, m1_h]) Motor(); }
 module placed_motor2() { translate([r1, 0, m2_h]) Motor(); }
 module placed_top_plate() { translate([0, 0, m1_h + motor_len]) TopPlate(); }
+module placed_bearing_seat() { translate([0, 0, m1_h + motor_len - seat_t]) BearingSeat(); }
 module placed_bearing() { translate([0, 0, g_z]) Bearing(); }
 module placed_ring_gear() { translate([0, 0, g_z]) RingGear(); }
 module placed_pinion() { translate([r1, 0, g_z]) Pinion(); }

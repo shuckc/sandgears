@@ -2,8 +2,8 @@ include <../config.scad>
 use <profiles.scad>
 
 // Lifted motor axis at the origin, driving motor axis at (r1, 0); z=0 is the bracket's bottom face.
-// Around the lifted motor the bracket is a collar (chamfered hole matching the motor) up to that
-// motor's top face; M3 bolts run through the corner lugs into the heat-set inserts in the base risers.
+// Around the lifted motor the bracket is a collar (chamfered hole matching the motor) up to the bearing
+// seat, which sits on it just below that motor's top face; M3 bolts run through the corner lugs into the heat-set inserts in the base risers.
 module Bracket() {
     color("seagreen")
     difference() {

@@ -75,28 +75,33 @@ base_slot_d     = 3.4;   // M3 clearance
 base_slot_adj   = 5;     // adjustment along each slot
 base_slot_inset = 8;     // slot centre from the plate edges
 
-// Top plate on the lifted motor (0,0). A thin web with raised bosses round the M3 cap heads; its rim
-// rises (filleted) to a ledge that carries the bearing's inner race, with a thin lip locating the bore.
+// Top plate on the lifted motor (0,0): a thin web in the bracket's rim outline (lugs at the riser bolts), with raised
+// bosses round the M3 cap heads. It sits on the motor's top face, inside the bearing seat's pocket.
 plate_web_t    = 2;                        // web thickness round the pilot collar
-plate_flange_t = plate_web_t;              // ledge height above the motor face (sets the bearing plane); level with the web, so no fillet
-plate_flange_r = 42.5;                      // must exceed the bearing ID/2 to bear the inner race
-plate_fillet_w = 3;                        // radial width of the fillet from the web up to the ledge
-plate_cyl_r    = brg_id / 2 + 0.15;        // locating lip, a push fit in the bearing bore (80.3 modelled, prints about 0.4 under)
-plate_lip_w    = 1.5;
-plate_lip_h    = brg_w;                    // above the ledge, up to the bearing's top face; 0 for no lip
-plate_lip_ch   = 1;                        // 45 degree lead-in chamfer on the lip's outer top edge
+// Bearing seat: a ring between the bracket and the top plate, round the motor and bolted down by the riser
+// bolts. Its outer annulus rises seat_ledge_t above the motor's top face to carry the bearing's inner race (setting
+// the bearing plane), with a thin lip locating the bore.
+seat_t         = 3;                        // thickness below the motor's top face (the bracket's collar is this much lower)
+seat_ledge_t   = 2;                        // ledge height above the motor's top face
+seat_r         = 42.5;                     // must exceed the bearing ID/2 to bear the inner race
+seat_lip_r     = brg_id / 2 + 0.15;        // locating lip, a push fit in the bearing bore (80.3 modelled, prints about 0.4 under)
+seat_lip_w     = 1.5;
+seat_lip_h     = brg_w;                    // above the ledge, up to the bearing's top face; 0 for no lip
+seat_lip_ch    = 1;                        // 45 degree lead-in chamfer on the lip's outer top edge
+seat_pocket_r  = seat_lip_r - seat_lip_w;  // the plate sits in here
+plate_clip_r   = seat_pocket_r - 0.3;      // the plate's outline is trimmed to this, clear of the lip
 
 // Driving motor hangs from the bracket, motor_clear above the base; the pinion top is flush with its
 // shaft tip (less pinion_drop), which fixes the gear plane and so the height of the lifted motor.
 m2_h = motor_clear;
 pinion_drop = 1;   // the pinion sits this far below the shaft tip, which lowers the gear plane and the bearing
 g_z  = motor_len + m2_h + shaft_len - g_thick - pinion_drop;
-m1_h = g_z - motor_len - plate_flange_t;   // lift of the motor at 0,0
-assert(plate_lip_h <= brg_w, "Top plate lip must not stand above the bearing's top face");
+m1_h = g_z - motor_len - seat_ledge_t;   // lift of the motor at 0,0
+assert(seat_lip_h <= brg_w, "Bearing seat lip must not stand above the bearing's top face");
 assert(m2_h > base_pad_h + 2, "Driving motor must clear the base pads");
 
 // Bracket: the bottom face is flush with the driving motor's top face. Around the lifted motor it
-// rises as a collar to that motor's top face (z = m1_h + motor_len).
+// rises as a collar to the underside of the bearing seat (z = m1_h + motor_len - seat_t).
 bracket_t        = 5;      // thickness
 bracket_wall     = 7;      // rim around the motors
 bracket_bridge_w = 30;     // width of the strip between the two motors
@@ -106,7 +111,7 @@ bridge_t         = 3;      // thickness of the bridge strip between the motors (
 bridge_rise      = 1;      // the same outline is raised this far above the base plate, under the bridge
 bracket_sq_tol   = 0.3;    // clearance of the hole on the lifted motor body
 bracket_z0       = motor_len + m2_h;
-collar_h         = m1_h + motor_len - bracket_z0;
+collar_h         = m1_h + motor_len - seat_t - bracket_z0;   // up to the bearing seat
 assert(collar_h > bracket_t, "Collar is lower than the bracket plate");
 
 // NEMA 17 body has chamfered corners; the risers nest against them to resist rotation about Z

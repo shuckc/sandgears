@@ -4,6 +4,7 @@ use <parts/ring_gear.scad>
 use <parts/base.scad>
 use <parts/bracket.scad>
 use <parts/top_plate.scad>
+use <parts/bearing_seat.scad>
 use <parts/center_pinion.scad>
 use <parts/arm.scad>
 use <parts/carriage.scad>
@@ -28,13 +29,16 @@ translate([bracket_half - g2_od/2,
            -g2_od/2 - base_gap - 2*base_margin - gap - bracket_half, 0])
     Bracket();
 
-// Top plate, flange down: right of the base plate
-translate([-g2_od/2 + 2*base_margin + r1 + gap + plate_flange_r,
-           -g2_od/2 - base_gap - base_margin, 0])
+// Bearing seat, lip up, and the top plate: right of the base plate
+seat_x = -g2_od/2 + 2*base_margin + r1 + gap + seat_r;
+plate_x = seat_x + seat_r + gap + bracket_half;
+translate([seat_x, -g2_od/2 - base_gap - base_margin, 0])
+    BearingSeat();
+translate([plate_x, -g2_od/2 - base_gap - base_margin, 0])
     TopPlate();
 
 // Radial carriage parts, to the right of the base plate row: 2x rail (250 mm, along X), carriage, centre pinion
-rx = -g2_od/2 + 2*base_margin + r1 + gap + 2*plate_flange_r + gap;
+rx = plate_x + bracket_half + gap;
 translate([rx, g2_od/2 - rail_w - rail_ridge, 0])
     RailPrint();
 translate([rx, g2_od/2 - 2*(rail_w + rail_ridge) - gap, 0])
