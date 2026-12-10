@@ -59,7 +59,6 @@ cone_sleeve_h  = 9;     // sleeve down the shaft from the cone's underside, prin
 cone_sleeve_wall = 1.5;
 sw_lip_gap     = 0.5;   // switch body's face nearest the shaft, clear of the 22 mm locating lip
 sw_contact_gap = 1;     // legs' underside above the motor's top face
-sw_cx          = motor_lip_d / 2 + sw_lip_gap + sw_l / 2;     // switch centre, on the +X side of the motor top
 sw_z0          = motor_len + sw_contact_gap + sw_leg_drop;    // switch legs' face (world z, motor back face at 0)
 // M2 x 3 x 3.2 heat-set inserts (3 long, 3.2 OD) in the switch fixture's wall, pushed in from the rear
 m2_insert_d      = 3.1;   // pocket hole, as the M3's 4.1 for a 4.2 OD
@@ -68,6 +67,7 @@ m2_insert_relief = 1;     // pocket beyond the insert for displaced plastic
 m2_clear_d       = 2.4;   // bolt clearance through the wall's floor
 sw_floor         = 1;     // wall between the pocket and the switch
 sw_wall_t        = sw_floor + m2_insert_len + m2_insert_relief;
+sw_wall_ch       = 1;     // chamfer on the wall's top rear edge (cosmetic)
 sw_ledge         = 1;     // shelf from the wall under the switch body, its underside carrying the lever's load down through the plate
 assert(sw_floor >= 1, "Switch wall floor under 1 mm");
 shaft_d    = 5;
@@ -135,8 +135,14 @@ seat_lip_w     = 1.5;
 seat_lip_h     = brg_w;                    // above the ledge, up to the bearing's top face; 0 for no lip
 seat_lip_ch    = 1;                        // 45 degree lead-in chamfer on the lip's outer top edge
 seat_pocket_r  = seat_lip_r - seat_lip_w;  // the plate sits in here
-plate_clip_r   = seat_pocket_r - 0.3;      // the plate's outline is trimmed to this, clear of the lip
-plate_hole_bar = 3;                        // plate kept round the switch wires' hole: at its far end (up to the seat's lip) and either side
+plate_clip_clr = 1.5;                      // clearance from the plate's trimmed outline to the seat's lip
+plate_clip_r   = seat_pocket_r - plate_clip_clr;   // the plate's outline is trimmed to this circle, which the +X web follows between the motor screw bosses
+plate_hole_bar = 3;                        // plate kept round the switch wires' hole: at its far end (the trimmed arc) and either side
+plate_ring_od  = 26;                       // the plate keeps a ring this wide round the motor's locating lip (the wire hole starts outside it)
+assert((plate_ring_od - pilot_d - pilot_tol) / 2 >= 0.7, "Ring round the plate's pilot hole under 0.7 mm");
+sw_leg_gap     = 0.3;    // switch's nearest leg to the plate's ring
+sw_cx          = max(motor_lip_d / 2 + sw_lip_gap + sw_l / 2,
+                     plate_ring_od / 2 + sw_leg_gap + sw_leg_sp + sw_leg_w / 2);   // switch centre, on the +X side: body clear of the motor's lip, legs clear of the ring
 
 // Driving motor hangs from the bracket, motor_clear above the base; the pinion top is flush with its
 // shaft tip (less pinion_drop), which fixes the gear plane and so the height of the lifted motor.

@@ -6,15 +6,22 @@ use <profiles.scad>
 // bearing seat and the bracket collar lugs into the base risers. Four M3 screws on the motor's 31 mm square clamp
 // the plate to the motor, which hangs from it (bosses give 3.8 mm clamped under each head).
 // Holds the homing switch: a wall behind it, with two M2 heat-set inserts pushed in from the rear, and a
-// hole for the wires, closed all round (a bar of web out to the seat's lip) for strength. The two M2 bolts go from the front through the switch's mounting holes, through the
-// wall's floor and into the inserts; the body's underside rests on a ledge off the wall.
+// hole for the wires, closed all round for strength: on that side the web follows one arc from motor screw boss to
+// the next, plate_clip_clr inside the seat's lip, with a bar of plate_hole_bar between the hole and the arc. The
+// hole's inner edge (nearest the motor's axle) is the wall's inner face projected along +Y, outside the ring kept round
+// the pilot hole, so the web thickens out from the ring with no tight inside corner.
+// The two M2 bolts go from the front through the switch's mounting holes, through the wall's floor and into the
+// inserts; the body's underside rests on a ledge off the wall.
+
+// Web outline: the bracket's rim outline, with the +X side filled out between the diagonals through the motor screw
+// bosses (the lugs' axes), all trimmed to the circle plate_clip_r. The edge there is one arc from lug to lug, running
+// on round the lugs' ends, with no inside corner.
 module plate_outline2d() {
+    R = 2 * plate_clip_r;
     intersection() {
         union() {
             MotorRimOutline2d();
-            // the web carries on out to the seat's lip round the wire hole, so the hole is enclosed
-            translate([motor_sz / 2, -sw_w / 2 - plate_hole_bar])
-                square([plate_clip_r, sw_slot_y1 + sw_w + 2 * plate_hole_bar]);
+            polygon([[0, 0], [R * cos(-45), R * sin(-45)], [R * cos(45), R * sin(45)]]);
         }
         circle(r=plate_clip_r, $fn=128);
     }
@@ -22,6 +29,7 @@ module plate_outline2d() {
 
 module TopPlate() {
     z_sw = sw_z0 - motor_len;          // switch legs' face, in plate coordinates
+    x_in = sw_cx - sw_l / 2;           // the wall's inner face, nearest the axle
     color("mediumpurple") {
         difference() {
             union() {
@@ -55,23 +63,37 @@ module TopPlate() {
                     translate([0, 0, screw_floor])
                         cylinder(h=screw_recess + 1, d=screw_head_d + screw_tol, $fn=48);
                 }
-            // wire hole: from the pilot hole out to plate_hole_bar short of the plate's edge, from the wall's side to the motor screw boss
-            intersection() {
-                translate([0, -sw_w / 2, -1])
-                    cube([plate_clip_r, sw_slot_y1 + sw_w / 2, plate_web_t + 2]);
-                translate([0, 0, -1])
-                    cylinder(h=plate_web_t + 2, r=plate_clip_r - plate_hole_bar, $fn=128);
+            // wire hole: from the wall's inner face (projected along +Y) out to plate_hole_bar short of the arc, from the
+            // wall's side to the motor screw boss
+            difference() {
+                intersection() {
+                    translate([x_in, -sw_w / 2, -1])
+                        cube([plate_clip_r - x_in, sw_slot_y1 + sw_w / 2, plate_web_t + 2]);
+                    translate([0, 0, -1])
+                        cylinder(h=plate_web_t + 2, r=plate_clip_r - plate_hole_bar, $fn=128);
+                }
+                // the ring round the pilot hole stays whole
+                translate([0, 0, -2])
+                    cylinder(h=plate_web_t + 4, d=plate_ring_od, $fn=96);
             }
         }
         // switch wall behind the switch (-Y side), with a ledge under the body's rear edge that the body sits on
-        // (clear of the legs, which are at the middle of the body's thickness)
+        // (clear of the legs, which are at the middle of the body's thickness); both stand right down to the motor's
+        // surface (z=0), the ledge standing where the wire hole cuts the web
         difference() {
             union() {
-                translate([sw_cx - sw_l / 2, -sw_w / 2 - sw_wall_t, plate_web_t - 0.01])
-                    cube([sw_l, sw_wall_t, z_sw + sw_h - plate_web_t + 0.01]);
-                translate([sw_cx - sw_l / 2, -sw_w / 2 - 0.01, plate_web_t - 0.01])
-                    cube([sw_l, sw_ledge + 0.01, z_sw - plate_web_t + 0.01]);
+                translate([sw_cx - sw_l / 2, -sw_w / 2 - sw_wall_t, 0])
+                    cube([sw_l, sw_wall_t, z_sw + sw_h]);
+                translate([sw_cx - sw_l / 2, -sw_w / 2 - 0.01, 0])
+                    cube([sw_l, sw_ledge + 0.01, z_sw]);
             }
+            // chamfer along the top of the rear (-Y) face
+            translate([x_in - 1, 0, 0])
+                rotate([90, 0, 90])
+                    linear_extrude(sw_l + 2)
+                        polygon([[-sw_w / 2 - sw_wall_t - 0.01, z_sw + sw_h + 0.01],
+                                 [-sw_w / 2 - sw_wall_t + sw_wall_ch + 0.01, z_sw + sw_h + 0.01],
+                                 [-sw_w / 2 - sw_wall_t - 0.01, z_sw + sw_h - sw_wall_ch - 0.01]]);
             for (sx = [-1, 1])
                 translate([sw_cx + sx * sw_hole_sp / 2, -sw_w / 2 - sw_wall_t - 1, z_sw + sw_hole_z])
                     rotate([-90, 0, 0]) {
