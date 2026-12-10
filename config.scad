@@ -126,7 +126,7 @@ plate_web_t    = 2;                        // web thickness round the pilot coll
 // Bearing seat: a ring between the bracket and the top plate, round the motor and bolted down by the riser
 // bolts. Its outer annulus rises seat_ledge_t above the motor's top face to carry the bearing's inner race (setting
 // the bearing plane), with a thin lip locating the bore.
-seat_t         = 3;                        // thickness below the motor's top face (the bracket's collar is this much lower)
+seat_t         = 2;                        // thickness below the motor's top face (the bracket's collar is this much lower)
 seat_ledge_t   = 2;                        // ledge height above the motor's top face
 seat_r         = 42.5;                     // must exceed the bearing ID/2 to bear the inner race
 seat_lip_r     = brg_id / 2 + 0.15;        // locating lip, a push fit in the bearing bore (80.3 modelled, prints about 0.4 under)
