@@ -259,18 +259,30 @@ arm_bolt_L   = 19 - screw_head_h;   // M3 cap-head bolts, 19 mm overall
 arm_insert_d      = 4.1;      // pocket hole for a 4.2 mm OD insert (tested)
 arm_insert_len    = 6;
 arm_insert_relief = 1;        // pocket above the insert, for displaced plastic and the insert's seating
-car_plate_t  = 4;             // the magnet pocket plus a floor over it
+car_plate_t  = 3;             // plate thickness (the magnet's ring below is thicker: car_boss_h)
 car_skirt_w  = 3;
-car_tie_w    = 12;            // rear tie closing the far end of the carriage, along the rails
+car_tie_w    = 3;             // rear tie closing the far end of the carriage, along the rails (and each repeat of it)
+// The same tie bar is repeated along the open length of the carriage, with a lightening window through each leg's plate
+// between ties. A window stops at the footprint of the V-way skirt (its inner edge is the rail's outer face, plus the
+// clearance) and at the rack's back face, so the skirts and the rack are solid plate down to the print bed. The two
+// rows are the same width (mirrored), and the -Y leg's inner bar, car_rim_in wide, separates its row from the channel.
+// There are also windows in the two outer rows over the magnet, between the crossbar's edges.
+car_tie_pitch = 30;           // ties repeat at about this pitch, in equal bays from the rear tie to the crossbar
+car_rim_in   = 2;             // bar between the -Y leg's window and the channel
+car_win_r    = 2;             // window corner radius
+car_chamfer  = 5;             // 45 degree chamfer along the two long outer edges of the face that prints on the bed
 car_lead     = 6;             // legs continue this far in front of the magnet crossbar
 car_hook_z   = 2;             // skirt bottom above the arm underside, so the skirt hooks under the ridge
 magnet_d     = 15;            // pressed into a pocket in the carriage's underside (the rack's face), flush with it
 magnet_h     = 3;
 magnet_tol   = 0.1;           // press fit: pocket this much over the magnet's diameter (small holes print under)
 magnet_ch    = 0.5;           // lead-in chamfer on the pocket's mouth
-magnet_pocket = magnet_h;     // pocket depth: the magnet's face is flush with the underside
-assert(car_plate_t - magnet_pocket >= 0.8, "Carriage floor over the magnet under 0.8 mm");
-car_front    = magnet_d / 2 + magnet_tol / 2 + 3;   // front end of the carriage, from the magnet axis
+magnet_pocket = magnet_h;     // pocket depth: the magnet's face is flush with the ring's underside
+magnet_floor = 1;             // plate over the magnet (retains it against the ball's pull)
+car_ring_w   = 3;             // ring of plate round the magnet
+car_boss_h   = max(0, magnet_h + magnet_floor - car_plate_t);   // the ring hangs this far below the plate to make room for the magnet
+assert(car_plate_t + car_boss_h - magnet_pocket >= 0.8, "Carriage floor over the magnet under 0.8 mm");
+car_front    = magnet_d / 2 + magnet_tol / 2 + car_ring_w;   // front end of the carriage, from the magnet axis; also the ring's outer radius
 
 cp_pitch     = c_mod * PI;
 cp_rack_y    = gear_dist(mod=c_mod, teeth1=cp_teeth, teeth2=0);     // pinion axis to rack pitch line
@@ -314,6 +326,7 @@ cp_z0        = shaft_tip_z - cp_thick;                              // pinion to
 rail_top_z   = shaft_tip_z + 1;
 car_z0       = rail_top_z + carriage_clr;                           // carriage plate underside
 rail_h       = rail_top_z - lip_top_z;
+assert(car_boss_h <= car_z0 - shaft_tip_z - 0.3 + 1e-6, "Magnet ring would come within 0.3 mm of the shaft tip");
 assert(cp_z0 - ramp_z >= lip_top_z + 0.3, "Homing ramp would foul the ring gear lip");
 assert(ramp_x0 + ramp_len <= rack_c1, "Homing ramp must finish before the carriage's front end");
 arm_bolt_tip = lip_top_z + rail_h - arm_cb - arm_bolt_L - g_z;   // bolt tip, above the gear's underside

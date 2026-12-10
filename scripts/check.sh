@@ -51,6 +51,7 @@ CLASH=(
   "switch and cone / top plate, reach 0|33|0"
   "switch and cone / bearing seat, reach 0|34|0"
   "switch and cone / lifted motor, reach 0|35|0"
+  "magnet / centre pinion, reach 0|36|0"
   "switch and cone / lifted motor, over-run|35|-15"
 )
 
