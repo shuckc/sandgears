@@ -158,7 +158,8 @@ assert(m2_h > base_pad_h + 2, "Driving motor must clear the base pads");
 bracket_t        = 5;      // thickness
 bracket_wall     = 7;      // rim around the motors
 bracket_bridge_w = 30;     // width of the strip between the two motors
-bridge_bar       = 5;      // solid bar left each side of the hollowed bridge, and at its ends
+bridge_bar       = 5;      // solid bar left each side of the hollowed bridge
+bridge_end_bar   = 0;      // and at its ends, between the window and each motor's rim (0: the window runs right up to the motors' rims)
 bridge_corner_r  = 5;      // corner radius of the bridge cutout
 bridge_t         = 3;      // thickness of the bridge strip between the motors (the collar and plate stay bracket_t)
 bridge_rise      = 1;      // the same outline is raised this far above the base plate, under the bridge

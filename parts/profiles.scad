@@ -33,9 +33,9 @@ module RailProfile() {
 }
 
 // The strip between the two motors (lifted motor on the axis, driving motor at x=r1): a solid bar each side
-// and at the ends round a rounded-rectangle cutout. The bracket's bridge and the raised pad on the base share it.
+// (and bridge_end_bar at the ends) round a rounded-rectangle cutout. The bracket's bridge and the raised pad on the base share it.
 module BridgeOutline2d() {
-    bridge_x0 = motor_sz / 2 + bracket_wall + bridge_bar;
+    bridge_x0 = motor_sz / 2 + bracket_wall + bridge_end_bar;
     bridge_hw = bracket_bridge_w / 2 - bridge_bar;
     difference() {
         translate([0, -bracket_bridge_w / 2])
