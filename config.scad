@@ -240,6 +240,7 @@ c_backlash   = 0.1;           // pinion and rack
 cp_od         = 2 * outer_radius(mod=c_mod, teeth=cp_teeth);   // pinion tip diameter
 cone_extra     = 3;         // the homing disk reaches this far past the pinion's tooth tips, so it stays under the ramp's solid back and well over the lever
 cone_d         = cp_od + 2 * cone_extra;   // homing disk diameter
+cone_ch        = 1.5;       // 45 degree chamfer on the disk's top outer edge, so the ramp rides up it and does not jam on the edge
 rack_bottom  = 6;             // pitch line to the back of the rack
 rack_h       = 4.5;           // tooth height used for clearances (1.25 * mod + addendum, rounded)
 bed          = 256;           // Bambu Lab A1 bed, the arm must print straight on it
@@ -308,12 +309,13 @@ ramp_y1      = cp_rack_y + rack_bottom;
 cone_gap = (motor_len + shaft_len - cp_thick) - (sw_z0 + sw_free_h + cone_h);   // free cone top to the pinion's (and rack's) bottom face
 ramp_x0  = rack_c1 - 2.5 * cp_pitch;   // the lead-in starts above the middle of a rack tooth (tooth centres are rack_c1 - (k + 1/2) pitch)
 // length for the trip (the disk down sw_free_h - sw_op_h) to come with the magnet over the spindle: at rho = 0 the ramp
-// meets the disk's rim at the tooth tips, x = sqrt(r^2 - tip_y^2), and must be that deep there
-ramp_len = ramp_z * (sqrt((cone_d / 2) ^ 2 - ramp_y0 ^ 2) - ramp_x0) / (sw_free_h - sw_op_h + cone_gap);
+// meets the disk where its flat top ends (the chamfer starts) at the tooth tips, x = sqrt(r^2 - tip_y^2), and must be
+// that deep there
+ramp_len = ramp_z * (sqrt((cone_d / 2 - cone_ch) ^ 2 - ramp_y0 ^ 2) - ramp_x0) / (sw_free_h - sw_op_h + cone_gap);
 function ramp_drop(xc) = xc < ramp_x0 ? 0 : min((xc - ramp_x0) / ramp_len, 1) * ramp_z;
 function cone_down(r) = max(concat([0], [for (xc = [ramp_x0 : 0.05 : rack_c1], yc = [ramp_y0 : 1 : ramp_y1])
     let (rr = norm([r + xc, yc]))
-    if (rr <= cone_d / 2) ramp_drop(xc) - cone_gap]));
+    if (rr <= cone_d / 2) ramp_drop(xc) - cone_gap - max(0, rr - (cone_d / 2 - cone_ch))]));
 rho_mesh     = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // a carriage position where the rack teeth line up with the pinion at spin 0
 // Rail bolt pattern, fixed: the ring gear's insert pockets and the rails' bolt holes must stay compatible
 // whatever the rack, pinion or rail dimensions do. The position is constrained (insert and counterbore walls,
