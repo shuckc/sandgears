@@ -83,10 +83,12 @@ module Carriage() {
             // leg reaches in over the rack's back so the rack hangs from it; the -Y leg just covers its rail.
             linear_extrude(car_plate_t)
                 plate2d();
-            // the ring round the magnet hangs below the plate to make room for the magnet and the plate over it
+            // the ring round the magnet hangs below the plate to make room for the magnet and the plate over it; its outer
+            // face is a 45 degree chamfer over the whole proud height, so if the carriage deflects onto the pinion's teeth it
+            // rides up and over them
             if (car_boss_h > 0)
                 translate([0, 0, -car_boss_h])
-                    cylinder(h=car_boss_h + 0.01, r=car_front, $fn=96);
+                    cylinder(h=car_boss_h + 0.01, r1=car_front - car_boss_h, r2=car_front, $fn=96);
             // V-ways: the skirts hook under the rails' diamond edges along the whole length of each leg
             skirt(c0, c1 - c0);
             // rack, teeth towards the pinion at -Y
