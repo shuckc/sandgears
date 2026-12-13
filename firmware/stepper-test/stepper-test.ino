@@ -30,7 +30,8 @@
 //   defaults                    reset the saved settings (below) to defaults
 //
 // Saved in EEPROM whenever they change, and loaded at boot: invert,
-// homeinvert, hlimit, couple and rlimit. Speeds and positions are not saved.
+// homeinvert, hlimit, couple, rlimit, speed, accel and hspeed. Positions are
+// not saved.
 //
 // Polar (machine) coordinates, X = radius motor, Y = arm motor; see "Polar
 // coordinates" below for the coupling between them:
@@ -573,8 +574,9 @@ static void polarGo(long t, long r) {
 
 // ---- Settings kept in EEPROM ----
 //
-// Motor direction inversions, switch polarity (NC/NO), homing limits, rlimit and the
-// coupling sign are saved whenever they change and loaded at boot. EEPROM
+// Motor direction inversions, switch polarity (NC/NO), homing limits, rlimit,
+// speeds, accelerations, homing speed and the coupling sign are saved
+// whenever they change and loaded at boot. EEPROM
 // survives power-off and firmware uploads (the urboot upload leaves it alone,
 // and the fuses keep it across a chip erase). "defaults" resets them.
 
@@ -586,10 +588,13 @@ struct Settings {
   int8_t couple;
   long hlimit[NUM_AXES];
   long rlimit;
+  uint16_t speed[NUM_AXES];     // max speed, steps/s
+  uint16_t accel[NUM_AXES];     // steps/s^2
+  uint16_t hspeed;              // homing steps/s
   uint8_t check;                // sum of the bytes above
 };
 const uint16_t SETTINGS_MAGIC = 0x5347;  // "SG"
-const uint8_t SETTINGS_VERSION = 2;  // 2: adds rlimit
+const uint8_t SETTINGS_VERSION = 3;  // 2: adds rlimit; 3: adds speed, accel, hspeed
 const int SETTINGS_ADDR = 0;
 
 // (takes bytes, not a Settings&: Arduino's generated prototypes come before the struct)
@@ -608,11 +613,14 @@ static void saveSettings() {
   for (uint8_t i = 0; i < NUM_AXES; i++) {
     if (axes[i].dirInvert) s.dirInvert |= 1 << i;
     s.hlimit[i] = axes[i].hlimit;
+    s.speed[i] = (uint16_t)axes[i].vmax;
+    s.accel[i] = (uint16_t)axes[i].acc;
   }
   for (uint8_t i = 0; i < NUM_SWITCHES; i++)
     if (switchTrigHigh[i]) s.trigHigh |= 1 << i;
   s.couple = couple;
   s.rlimit = rLimit;
+  s.hspeed = (uint16_t)homingSpeed;
   s.check = settingsSum(&s);
   EEPROM.put(SETTINGS_ADDR, s);  // only rewrites bytes that changed
   Serial.println(F("(settings saved)"));
@@ -622,17 +630,25 @@ static void applyDefaults() {
   for (Axis &a : axes) {
     a.dirInvert = false;
     a.hlimit = DEFAULT_HLIMIT;
+    a.vmax = DEFAULT_SPEED;
+    a.acc = DEFAULT_ACCEL;
   }
   for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchTrigHigh[i] = true;
   couple = 0;
   rBase = 0;
   rLimit = lround((RHO_MAX - RHO_HOME) * R_STEPS_PER_MM);
+  homingSpeed = DEFAULT_HSPEED;
 }
 
 static void loadSettings() {
   Settings s;
   EEPROM.get(SETTINGS_ADDR, s);
-  if (s.magic != SETTINGS_MAGIC || s.version != SETTINGS_VERSION || s.check != settingsSum(&s)) {
+  bool ok = s.magic == SETTINGS_MAGIC && s.version == SETTINGS_VERSION && s.check == settingsSum(&s);
+  // Speeds of 0 would divide by zero in the motion code: treat as corrupt.
+  if (ok && (s.hspeed < 1 || s.hspeed > 5000)) ok = false;
+  for (uint8_t i = 0; ok && i < NUM_AXES; i++)
+    if (s.speed[i] < 1 || s.speed[i] > 20000 || s.accel[i] < 1 || s.accel[i] > 20000) ok = false;
+  if (!ok) {
     applyDefaults();
     Serial.println(F("no saved settings: using defaults"));
     return;
@@ -640,10 +656,13 @@ static void loadSettings() {
   for (uint8_t i = 0; i < NUM_AXES; i++) {
     axes[i].dirInvert = s.dirInvert & (1 << i);
     axes[i].hlimit = s.hlimit[i];
+    axes[i].vmax = s.speed[i];
+    axes[i].acc = s.accel[i];
   }
   for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchTrigHigh[i] = s.trigHigh & (1 << i);
   couple = s.couple;
   rLimit = s.rlimit;
+  homingSpeed = s.hspeed;
   Serial.println(F("settings loaded from EEPROM"));
 }
 
@@ -910,12 +929,14 @@ static void runCommand(char *line) {
       else axes[i].acc = n;
     }
     Serial.println(F("ok"));
+    saveSettings();
   } else if (!strcasecmp(cmd, "hspeed")) {
     long n;
     if (!parseLong(a1, n) || n < 1 || n > 5000) err(F("value must be 1..5000"));
     else {
       homingSpeed = n;
       Serial.println(F("ok"));
+      saveSettings();
     }
   } else if (!strcasecmp(cmd, "invert")) {
     uint8_t mask = axisMask(a1);
