@@ -150,11 +150,16 @@ static void setOutput(uint8_t pin, uint8_t level) {
   pinMode(pin, OUTPUT);
 }
 
+// Every change is announced ("drivers on" / "drivers off ..."), including the
+// automatic switch-on at the start of a move, so a client can track the state.
 static void setDrivers(bool on) {
+  bool changed = on != driversOn;
   digitalWrite(PIN_EN_XYE, on ? LOW : HIGH);
   digitalWrite(PIN_EN_Z, on ? LOW : HIGH);
   if (on && !driversOn) delay(2);  // let the drivers wake before stepping
   driversOn = on;
+  if (changed)
+    Serial.println(on ? F("drivers on") : F("drivers off (motors free; positions may no longer be true)"));
 }
 
 static bool switchRawHigh(uint8_t i) { return digitalRead(SWITCH_PINS[i]) == HIGH; }
@@ -876,12 +881,12 @@ static void runCommand(char *line) {
   } else if (!strcasecmp(cmd, "stop")) {
     stopAll(F("stopped"));
   } else if (!strcasecmp(cmd, "on")) {
-    setDrivers(true);
-    Serial.println(F("drivers on"));
+    if (driversOn) Serial.println(F("drivers on"));  // already on: still acknowledge
+    else setDrivers(true);
   } else if (!strcasecmp(cmd, "off")) {
     stopAll(F("stopped"));
-    setDrivers(false);
-    Serial.println(F("drivers off (motors free; positions may no longer be true)"));
+    if (!driversOn) Serial.println(F("drivers off"));
+    else setDrivers(false);
   } else if (!strcasecmp(cmd, "home")) {
     char *a2 = strtok(nullptr, " \t");
     cmdHome(a1, a2, strtok(nullptr, " \t"));

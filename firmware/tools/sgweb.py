@@ -74,6 +74,7 @@ class WebApp:
         self.last_pos = 0.0
         self.moving = False                 # a click-to-move is under way
         self.axes = {}                      # raw motor positions, X/Y/Z/E -> steps
+        self.drivers = None                 # motor drivers on/off as the board last reported
         board.add_listener(self._on_line)
 
     # ---- plumbing ----
@@ -123,7 +124,8 @@ class WebApp:
     AXIS_ROW_RE = re.compile(r"^\s+([XYZE])\s+(-?\d+)\s+-?\d+\s")      # status table row
     AXIS_AT_RE = re.compile(r"\b([XYZE]) at (-?\d+)")                  # done: / stopped ... X at 200
     AXIS_HOMED_RE = re.compile(r"^([XYZE]) homed:")                    # ... position set to 0
-    MACHINE_RE = re.compile(r"^(home [XYZE]|zero [XYZE]|[XYZE] -?\d+|[XYZE]=0|off|stop|\?)$")
+    MACHINE_RE = re.compile(r"^(home [XYZE]|zero [XYZE]|[XYZE] -?\d+|[XYZE]=0|on|off|stop|\?)$")
+    DRIVERS_RE = re.compile(r"^drivers (on|off)\b")                   # change reports and the status line
 
     def _track_axes(self, line):
         """Raw motor positions for the Machine panel, from what the board prints."""
@@ -136,6 +138,10 @@ class WebApp:
         if m:
             self.axes[m.group(1)] = 0
             changed = True
+        d = self.DRIVERS_RE.match(line)
+        if d:
+            self.drivers = d.group(1) == "on"
+            self._broadcast({"type": "drivers", "on": self.drivers})
         if line == "zeroed":
             self.board.send("?")  # it doesn't say which axis: ask for the table
         if changed and not self.playing:
@@ -187,10 +193,12 @@ class WebApp:
         await ws.send_str(json.dumps({"type": "presets", "presets": presets.catalogue()}))
         if self.axes:
             await ws.send_str(json.dumps({"type": "axes", "axes": self.axes}))
+        if self.drivers is not None:
+            await ws.send_str(json.dumps({"type": "drivers", "on": self.drivers}))
         if self.pos:
             await ws.send_str(json.dumps({"type": "pos", "deg": self.pos[0], "mm": self.pos[1]}))
-        else:
-            self.board.send("?")  # learn where the magnet is, for the marker
+        if self.pos is None or self.drivers is None:
+            self.board.send("?")  # learn where the magnet is and whether the motors are on
         if self.points:
             await ws.send_str(json.dumps(self._pattern_msg()))
         self._state(force=True)

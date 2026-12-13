@@ -107,7 +107,7 @@
       <div class="axes" id="axes"></div>
       <div class="mbuttons">
         <button class="danger" data-m="stop">Stop</button>
-        <button data-m="off">Motors off</button>
+        <button id="motors" title="motor drivers, as the board last reported">Motors off</button>
         <button data-m="?">Refresh</button>
       </div>
       <p class="hint">Raw motor steps. Home is always in the − direction (E homes on any switch); jogs on X/Y still
@@ -122,7 +122,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let ws, pattern = null, state = {index: 0, total: 0, playing: false}, pos = null, presetList = [];
+let ws, pattern = null, state = {index: 0, total: 0, playing: false}, pos = null, presetList = [], drivers = null, motorsPending = false;
 const cv = $("cv"), ctx = cv.getContext("2d");
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -139,6 +139,7 @@ function connect() {
     else if (m.type === "presets") buildPresets(m.presets);
     else if (m.type === "pos") { pos = m; draw(); }
     else if (m.type === "axes") showAxes(m.axes);
+    else if (m.type === "drivers") { drivers = m.on; motorsPending = false; showMotors(); }
   };
 }
 const send = obj => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
@@ -179,6 +180,7 @@ function showState() {
   $("stop").disabled = !state.playing;
   $("loadBtn").disabled = state.playing;
   document.querySelectorAll("[data-m], .axes button").forEach(b => b.disabled = state.playing && b.dataset.m !== "stop");
+  showMotors();
   if (!state.playing && state.error && /point (\d+)/.test(state.error)) {
     // offer to resume where it stopped
     $("start").value = Math.max(1, state.index || 1);
@@ -317,6 +319,18 @@ function showAxes(axes) {
   for (const [a, v] of Object.entries(axes)) { const e = $("pos" + a); if (e) e.textContent = v.toLocaleString(); }
 }
 document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => machine(b.dataset.m));
+// Motors button: shows the action that would change the state the board reported
+// (on -> "Motors off", off -> "Motors on"), and waits for the board to confirm.
+function showMotors() {
+  const b = $("motors");
+  b.textContent = motorsPending ? "Motors…" : drivers === false ? "Motors on" : "Motors off";
+  b.disabled = motorsPending || state.playing;
+}
+$("motors").onclick = () => {
+  machine(drivers === false ? "on" : "off");
+  motorsPending = true; showMotors();
+  setTimeout(() => { if (motorsPending) { motorsPending = false; showMotors(); } }, 3000);
+};
 buildAxes();
 
 connect(); draw(); showState();
