@@ -53,7 +53,7 @@
   canvas { cursor: crosshair; }
   .readout { font-family: var(--mono); font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 8px 0 0; }
   .or { color: var(--muted); font-size: 13px; margin: 12px 0 8px; }
-  .axes { display: grid; grid-template-columns: 22px 1fr auto auto auto auto; gap: 6px 6px; align-items: center; margin-top: 10px; }
+  .axes { display: grid; grid-template-columns: 22px 1fr auto auto auto auto auto; gap: 6px 6px; align-items: center; margin-top: 10px; }
   .axes b { font-family: var(--mono); }
   .axes .pos { font-family: var(--mono); font-size: 13px; text-align: right; padding-right: 6px; color: var(--muted); }
   .axes button, .mbuttons button { padding: 5px 10px; }
@@ -302,10 +302,12 @@ function buildAxes() {
     for (const [label, fn] of [["−", () => machine(`${a} -${$("jogStep").value}`)],
                                ["+", () => machine(`${a} ${$("jogStep").value}`)],
                                ["Home", () => machine(`home ${a}`)],
-                               ["Zero", () => machine(`zero ${a}`)]]) {
+                               ["Set 0", () => machine(`zero ${a}`)],
+                               ["Go to 0", () => machine(`${a}=0`)]]) {
       const b = document.createElement("button");
       b.textContent = label;
-      b.title = {"−": `jog ${a} −`, "+": `jog ${a} +`, Home: `home ${a}`, Zero: `zero ${a}`}[label];
+      b.title = {"−": `jog ${a} −`, "+": `jog ${a} +`, Home: `home ${a}`,
+                 "Set 0": `make the current ${a} position 0`, "Go to 0": `move ${a} to 0`}[label];
       b.onclick = fn;
       box.appendChild(b);
     }

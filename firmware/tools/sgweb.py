@@ -123,7 +123,7 @@ class WebApp:
     AXIS_ROW_RE = re.compile(r"^\s+([XYZE])\s+(-?\d+)\s+-?\d+\s")      # status table row
     AXIS_AT_RE = re.compile(r"\b([XYZE]) at (-?\d+)")                  # done: / stopped ... X at 200
     AXIS_HOMED_RE = re.compile(r"^([XYZE]) homed:")                    # ... position set to 0
-    MACHINE_RE = re.compile(r"^(home [XYZE]|zero [XYZE]|[XYZE] -?\d+|off|stop|\?)$")
+    MACHINE_RE = re.compile(r"^(home [XYZE]|zero [XYZE]|[XYZE] -?\d+|[XYZE]=0|off|stop|\?)$")
 
     def _track_axes(self, line):
         """Raw motor positions for the Machine panel, from what the board prints."""
