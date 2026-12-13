@@ -30,7 +30,7 @@
 //   defaults                    reset the saved settings (below) to defaults
 //
 // Saved in EEPROM whenever they change, and loaded at boot: invert,
-// homeinvert, hlimit and couple. Speeds and positions are not saved.
+// homeinvert, hlimit, couple and rlimit. Speeds and positions are not saved.
 //
 // Polar (machine) coordinates, X = radius motor, Y = arm motor; see "Polar
 // coordinates" below for the coupling between them:
@@ -40,6 +40,14 @@
 //   P 90 50                     arm to 90 degrees, magnet to 50 mm (absolute)
 //   couple + | - | off          sign of the X compensation (find it by test)
 //   zero T | zero R             arm angle / radius here becomes 0
+//   rlimit 5000 | rlimit 105mm | rlimit off
+//                               max R, so the carriage can't run off the rack
+//                               (default: rho 109 mm, the design reach). Moves
+//                               ending beyond it are refused (unless they bring
+//                               R back in), and anything that carries R past it
+//                               mid-move stops at once. Only meaningful once X is
+//                               homed and couple is set: with couple off, R
+//                               ignores the arm, which still slides the carriage.
 // Homing X sets R = 0, which is rho = RHO_HOME (1.2 mm). Raw X/Y moves are
 // refused while a polar move runs; Z and E are unaffected.
 //
@@ -108,6 +116,8 @@ bool driversOn = false;
 // Polar state (see "Polar coordinates" below)
 int8_t couple = 0;  // 0 off, +1 / -1: sign of the X compensation
 long rBase = 0;     // X offset that makes R = 0 at the homed radius
+const long RLIMIT_OFF = 0x7FFFFFFFL;
+long rLimit = RLIMIT_OFF;  // max R (rack steps); set from defaults / EEPROM at boot
 
 // A coordinated straight-line move of the X and Y motors on one timeline,
 // with one accel/decel ramp: the major axis steps every tick, the other is
@@ -123,6 +133,7 @@ struct Line {
 } ln;
 
 static void printPolar();
+static void printRLimit();
 
 // Switch state, debounced, for change reports
 // true: normally-closed switch to ground, triggered (open) reads HIGH. The
@@ -206,7 +217,10 @@ static void printStatus() {
   printPolar();
   Serial.print(ln.active ? F(", moving") : F(""));
   Serial.print(F(", coupling "));
-  Serial.println(couple > 0 ? F("+") : couple < 0 ? F("-") : F("off"));
+  Serial.print(couple > 0 ? F("+") : couple < 0 ? F("-") : F("off"));
+  Serial.print(F(", "));
+  printRLimit();
+  Serial.println();
   Serial.print(F("drivers "));
   Serial.print(driversOn ? F("on") : F("off"));
   Serial.print(F(", homing speed "));
@@ -217,7 +231,7 @@ static void printHelp() {
   Serial.println(F("X 200 | X-200 | X=500 | home X [X|Y|Z|any] | hlimit X|all N | zero X|all"));
   Serial.println(F("speed X|all N | accel X|all N | hspeed N"));
   Serial.println(F("invert X|all (motor direction) | homeinvert X|Y|Z (NC <-> NO switch)"));
-  Serial.println(F("polar: T 900 | R-200 | T=14400 R=0 | P <deg> <mm> | couple +|-|off | zero T|R"));
+  Serial.println(F("polar: T 900 | R-200 | T=14400 R=0 | P <deg> <mm> | couple +|-|off | zero T|R")); Serial.println(F("rlimit <steps> | <mm>mm | off (max R)"));
   Serial.println(F("on | off | stop | ! | ? | help | defaults (reset saved settings)"));
 }
 
@@ -390,6 +404,7 @@ const long MOTOR_STEPS = 200L * 16;            // full steps x microsteps per mo
 const long G1_TEETH = 20, G2_TEETH = 90;       // driving pinion, ring gear
 const long CP_TEETH = 14;                      // centre pinion
 const float C_MOD = 1.5;                       // centre pinion / rack module
+const float RHO_MAX = 109;                     // mm: design reach (config.scad rho_max), the default rlimit
 const float RHO_HOME = 1.2;                    // mm: radius where homing zeroes X
                                                // (switch closes again: homing.scad rho_reset)
 const float T_STEPS_PER_DEG = MOTOR_STEPS * (float)G2_TEETH / G1_TEETH / 360.0f;   // 40
@@ -507,14 +522,58 @@ static bool polarBusy() {
 
 static void homedX() { setRZero(); }
 
+// R limit. A move may end beyond rlimit only if it brings R back towards it
+// (so you can always move back in after lowering the limit).
+static bool rAllowed(long rEnd) {
+  long rNow = polarR();
+  if (rEnd <= rLimit || rEnd <= rNow) return true;
+  Serial.print(F("? R would reach "));
+  Serial.print(rEnd);
+  Serial.print(F(", beyond rlimit "));
+  Serial.print(rLimit);
+  Serial.println(F("; move refused"));
+  return false;
+}
+
+// Backstop while moving: R past the limit and still growing stops everything
+// at once (abrupt, no ramp). Catches overshoot when raw X and Y run on their
+// own ramps, where only the end points were checked.
+static long lastR = 0;
+static void stopAll(const __FlashStringHelper *why);
+static void guardRLimit() {
+  long r = polarR();
+  bool moving = ln.active || axes[AX_X].busy || axes[AX_Y].busy || axes[AX_X].homing || axes[AX_Y].homing;
+  if (moving && r > rLimit && r > lastR) {
+    stopAll(F("rlimit reached, stopped"));
+    Serial.print(F("R="));
+    Serial.print(r);
+    Serial.print(F(" > rlimit "));
+    Serial.println(rLimit);
+  }
+  lastR = r;
+}
+
+static void printRLimit() {
+  Serial.print(F("rlimit "));
+  if (rLimit == RLIMIT_OFF) {
+    Serial.print(F("off"));
+    return;
+  }
+  Serial.print(rLimit);
+  Serial.print(F(" (rho "));
+  Serial.print(RHO_HOME + rLimit / R_STEPS_PER_MM, 1);
+  Serial.print(F(" mm)"));
+}
+
 static void polarGo(long t, long r) {
+  if (!rAllowed(r)) return;
   lineStart(r + coupling(t) + rBase, t);
   if (couple == 0) Serial.println(F("(coupling off: R is raw X; set it with couple + or couple -)"));
 }
 
 // ---- Settings kept in EEPROM ----
 //
-// Motor direction inversions, switch polarity (NC/NO), homing limits and the
+// Motor direction inversions, switch polarity (NC/NO), homing limits, rlimit and the
 // coupling sign are saved whenever they change and loaded at boot. EEPROM
 // survives power-off and firmware uploads (the urboot upload leaves it alone,
 // and the fuses keep it across a chip erase). "defaults" resets them.
@@ -526,10 +585,11 @@ struct Settings {
   uint8_t trigHigh;             // bit per switch: 1 = NC (triggered when HIGH)
   int8_t couple;
   long hlimit[NUM_AXES];
+  long rlimit;
   uint8_t check;                // sum of the bytes above
 };
 const uint16_t SETTINGS_MAGIC = 0x5347;  // "SG"
-const uint8_t SETTINGS_VERSION = 1;
+const uint8_t SETTINGS_VERSION = 2;  // 2: adds rlimit
 const int SETTINGS_ADDR = 0;
 
 // (takes bytes, not a Settings&: Arduino's generated prototypes come before the struct)
@@ -552,6 +612,7 @@ static void saveSettings() {
   for (uint8_t i = 0; i < NUM_SWITCHES; i++)
     if (switchTrigHigh[i]) s.trigHigh |= 1 << i;
   s.couple = couple;
+  s.rlimit = rLimit;
   s.check = settingsSum(&s);
   EEPROM.put(SETTINGS_ADDR, s);  // only rewrites bytes that changed
   Serial.println(F("(settings saved)"));
@@ -565,6 +626,7 @@ static void applyDefaults() {
   for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchTrigHigh[i] = true;
   couple = 0;
   rBase = 0;
+  rLimit = lround((RHO_MAX - RHO_HOME) * R_STEPS_PER_MM);
 }
 
 static void loadSettings() {
@@ -581,6 +643,7 @@ static void loadSettings() {
   }
   for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchTrigHigh[i] = s.trigHigh & (1 << i);
   couple = s.couple;
+  rLimit = s.rlimit;
   Serial.println(F("settings loaded from EEPROM"));
 }
 
@@ -673,6 +736,10 @@ static void cmdHome(char *axisTok, char *switchTok, char *extraTok) {
 
 // "X 200", "X-200", "X+200", "X=500", "X = 500" ... repeated for several axes.
 static bool cmdMoves(char *tok) {
+  // Parse the whole line into new targets first; apply only if it all parses
+  // and the radius it leads to is within rlimit.
+  long target[NUM_AXES];
+  for (uint8_t k = 0; k < NUM_AXES; k++) target[k] = axes[k].target;
   while (tok) {
     int8_t i = axisIndex(tok[0]);
     if (i < 0) return err(F("unknown command (try help)"));
@@ -690,9 +757,14 @@ static bool cmdMoves(char *tok) {
     Axis &a = axes[i];
     if (a.homing) return err(F("axis is homing; stop first"));
     if (ln.active && (i == AX_X || i == AX_Y)) return err(F("X/Y busy with a polar move; stop first"));
-    a.target = absolute ? n : a.target + n;
+    target[i] = absolute ? n : target[i] + n;
     tok = strtok(nullptr, " \t");
   }
+  // X moves R directly; Y moves it through the coupling (the rack rolls).
+  long rEnd = target[AX_X] - coupling(target[AX_Y]) - rBase;
+  if ((target[AX_X] != axes[AX_X].target || target[AX_Y] != axes[AX_Y].target) && !rAllowed(rEnd))
+    return false;
+  for (uint8_t k = 0; k < NUM_AXES; k++) axes[k].target = target[k];
   return true;
 }
 
@@ -879,6 +951,29 @@ static void runCommand(char *line) {
       if (mask & (1 << i)) axes[i].hlimit = n;
     Serial.println(F("ok"));
     saveSettings();
+  } else if (!strcasecmp(cmd, "rlimit")) {
+    if (a1) {
+      long n;
+      size_t len = strlen(a1);
+      if (!strcasecmp(a1, "off")) {
+        n = RLIMIT_OFF;
+      } else if (len > 2 && !strcasecmp(a1 + len - 2, "mm")) {
+        a1[len - 2] = '\0';
+        float mm;
+        if (!parseFloat(a1, mm)) {
+          err(F("usage: rlimit <steps> | <mm>mm | off"));
+          return;
+        }
+        n = lround((mm - RHO_HOME) * R_STEPS_PER_MM);
+      } else if (!parseLong(a1, n)) {
+        err(F("usage: rlimit <steps> | <mm>mm | off"));
+        return;
+      }
+      rLimit = n;
+      saveSettings();
+    }
+    printRLimit();
+    Serial.println();
   } else if (!strcasecmp(cmd, "defaults")) {
     stopAll(F("stopped"));
     applyDefaults();
@@ -972,5 +1067,6 @@ void loop() {
   serviceLine(now);
   for (uint8_t i = 0; i < NUM_AXES; i++)
     if (!(ln.active && (i == AX_X || i == AX_Y))) serviceAxis(axes[i], now);
+  guardRLimit();
   pollSwitches();
 }
