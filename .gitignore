@@ -18,3 +18,4 @@ firmware/**/*.lst
 
 # Python virtual environment
 .venv/
+__pycache__/
