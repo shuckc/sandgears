@@ -317,6 +317,20 @@ function cone_down(r) = max(concat([0], [for (xc = [ramp_x0 : 0.05 : rack_c1], y
     let (rr = norm([r + xc, yc]))
     if (rr <= cone_d / 2) ramp_drop(xc) - cone_gap - max(0, rr - (cone_d / 2 - cone_ch))]));
 rho_mesh     = rack_teeth * cp_pitch / 2 - rack_c1 + (rack_teeth % 2 == 1 ? cp_pitch / 2 : 0);   // a carriage position where the rack teeth line up with the pinion at spin 0
+
+// Kinematics, for the firmware (firmware/stepper-test keeps its own copy of these numbers). Y drives the ring gear (the
+// arm angle), X the centre pinion. The rack is fixed to the arm, so the carriage moves only when the centre pinion turns
+// relative to the arm: turning the arm with X held still rolls the rack round the pinion and slides the carriage. To hold
+// the radius, X must follow the arm by g1/g2 of every Y step (2/9: exact, from the tooth counts, whatever the
+// microstepping, provided both drivers use the same). Its sign depends on motor and DIR polarity, so is found by test.
+//   theta = Y / t_steps_per_deg          rho = rho_home + (X - couple_ratio * Y) / r_steps_per_mm   (sign to be tested)
+motor_steps     = 200 * 16;                                  // full steps x microsteps per motor revolution
+rack_per_rev    = cp_teeth * cp_pitch;                       // mm of rack per centre-pinion turn relative to the arm
+r_steps_per_mm  = motor_steps / rack_per_rev;                // X steps per mm of radius
+t_steps_per_deg = motor_steps * g2_teeth / g1_teeth / 360;   // Y steps per degree of arm
+couple_ratio    = g1_teeth / g2_teeth;                       // X steps per Y step that hold the radius
+rho_per_deg     = rack_per_rev / 360;                        // radius drift per degree of arm with X held still
+rho_home        = 1.2;   // radius where homing zeroes X: the switch closes again going out (homing.scad checks this)
 // Rail bolt pattern, fixed: the ring gear's insert pockets and the rails' bolt holes must stay compatible
 // whatever the rack, pinion or rail dimensions do. The position is constrained (insert and counterbore walls,
 // below), never derived: arm_bolt_x along the arm, arm_bolt_y from the arm axis to each rail's bolt line.

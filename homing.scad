@@ -48,6 +48,8 @@ echo(str("disk: d ", cone_d, ", free gap under pinion ", cone_gap, "; switch tri
          " and resets from rho=", rho_reset, "; deepest push ", cone_down(-15), " (lever floor at ", sw_free_h - sw_h - sw_lever_t, ")"));
 echo(str("rho=", rho, ": cone down ", d_now, ", lever tip height ", sw_free_h - d_now));
 assert(abs(rho_trip) < 0.1, "The switch must trip with the magnet over the spindle: adjust ramp_x0");
+assert(abs(rho_reset - rho_home) < 0.06,
+       str("rho_home in config.scad (and RHO_HOME in the firmware) must be the reset radius, ", rho_reset));
 assert(cone_down(-15) < sw_free_h - sw_h - sw_lever_t - 0.3, "The ramp would crush the lever onto the switch body");
 assert(sw_z0 + sw_free_h - cone_down(-15) - cone_sleeve_h >= motor_top + motor_lip_h + 0.3, "The cone's sleeve would reach the motor's locating lip");
 assert(cone_gap > 0.3, "Cone would reach the pinion");

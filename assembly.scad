@@ -16,6 +16,9 @@ pinion_angle  = -arm_angle * g2_teeth / g1_teeth;
 centre_angle  = arm_angle - (rho - rho_mesh) / (cp_pitch * cp_teeth) * 360;
 
 echo(str("r1=", r1, "  PCD1=", g1_pcd, "  PCD2=", g2_pcd, "  ratio=", g2_teeth / g1_teeth, ":1"));
+echo(str("kinematics: ", t_steps_per_deg, " Y steps/deg, ", r_steps_per_mm, " X steps/mm, X follows Y by ",
+         couple_ratio, " (", g1_teeth, "/", g2_teeth, "), rho drifts ", rho_per_deg, " mm per arm degree with X still, ",
+         "rho_home ", rho_home));
 
 // Riser bolts (M3 cap head, into heat-set inserts in the riser tops): lengths come from config.scad
 screw_engage = screw_t_len - (bracket_t - screw_recess);
