@@ -7,12 +7,12 @@
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #dddbd3;
-    --sand: #e9e2cf; --path: #b9b09a; --done: #8a4b16; --dot: #d0451b; --accent: #8a4b16;
+    --sand: #e9e2cf; --path: #b9b09a; --done: #8a4b16; --dot: #d0451b; --accent: #8a4b16; --pos: #1f6f8b;
     --bad: #b3261e; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #161614; --panel: #1f1f1c; --ink: #ecebe6; --muted: #9a988f; --line: #34332e;
-            --sand: #2b2820; --path: #5d574a; --done: #e0a35f; --dot: #ff7a4d; --accent: #e0a35f; --bad: #ff8a80; }
+            --sand: #2b2820; --path: #5d574a; --done: #e0a35f; --dot: #ff7a4d; --accent: #e0a35f; --bad: #ff8a80; --pos: #6cc5e0; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
@@ -47,6 +47,12 @@
     background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
   #log .sent { color: var(--accent); }
   #log .err { color: var(--bad); }
+  select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: 100%; }
+  #params label.row { grid-template-columns: 1fr 90px; }
+  .warn { color: var(--bad); }
+  canvas { cursor: crosshair; }
+  .readout { font-family: var(--mono); font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 8px 0 0; }
+  .or { color: var(--muted); font-size: 13px; margin: 12px 0 8px; }
 </style>
 </head>
 <body>
@@ -54,12 +60,17 @@
 <main>
   <div class="stage drop" id="drop">
     <canvas id="cv" width="900" height="900" aria-label="Pattern preview"></canvas>
-    <p class="hint">Preview: theta 0 points right, positive theta turns anticlockwise, after the mirror and
-      rotate settings. Drop a .thr file here or use Load.</p>
+    <p class="readout" id="readout"></p>
+    <p class="hint">Click the table to move the magnet there (the blue ring is where it is now). Angles are
+      table angles: 0 points right, anticlockwise positive; the pattern is drawn after the mirror and rotate
+      settings. Drop a .thr file here or use Load.</p>
   </div>
   <aside>
     <section>
       <h2>Pattern</h2>
+      <select id="preset" aria-label="Preset pattern"><option value="">Preset…</option></select>
+      <div id="params"></div>
+      <div class="or">or from a file</div>
       <div class="buttons">
         <button id="loadBtn">Load .thr…</button>
         <input type="file" id="file" accept=".thr,.txt,text/plain" hidden>
@@ -92,7 +103,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let ws, pattern = null, state = {index: 0, total: 0, playing: false};
+let ws, pattern = null, state = {index: 0, total: 0, playing: false}, pos = null, presetList = [];
 const cv = $("cv"), ctx = cv.getContext("2d");
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -106,6 +117,8 @@ function connect() {
     else if (m.type === "log") { $("log").textContent = ""; m.lines.forEach(addLog); }
     else if (m.type === "pattern") { pattern = m; showStats(); draw(); }
     else if (m.type === "state") { state = m; showState(); draw(); }
+    else if (m.type === "presets") buildPresets(m.presets);
+    else if (m.type === "pos") { pos = m; draw(); }
   };
 }
 const send = obj => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
@@ -125,7 +138,9 @@ function showStats() {
   if (!pattern) return;
   $("stats").innerHTML =
     `<b>${esc(pattern.name)}</b><br>${pattern.points.length.toLocaleString()} points · ` +
-    `${pattern.turns.toFixed(1)} turns · rho ${pattern.rho_min.toFixed(3)}–${pattern.rho_max.toFixed(3)}`;
+    `${pattern.turns.toFixed(1)} turns · rho ${pattern.rho_min.toFixed(3)}–` +
+    (pattern.rho_max > 1.0005 ? `<span class="warn">${pattern.rho_max.toFixed(3)} (beyond the edge: clipped)</span>`
+                              : pattern.rho_max.toFixed(3));
   $("start").max = pattern.points.length;
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -154,7 +169,7 @@ function draw() {
   ctx.clearRect(0, 0, w, w);
   ctx.fillStyle = css("--sand");
   ctx.beginPath(); ctx.arc(c, c, R, 0, 2 * Math.PI); ctx.fill();
-  if (!pattern) return;
+  if (!pattern) { drawPos(); return; }
   const sign = $("mirror").checked ? -1 : 1, rot = (+$("rotate").value || 0) * Math.PI / 180;
   const pts = pattern.points, done = state.index || 0;
   const xy = k => { const t = sign * pts[k][0] + rot, r = Math.min(Math.max(pts[k][1], 0), 1) * R;
@@ -170,6 +185,15 @@ function draw() {
   if (done > 0) stroke(0, Math.min(done, pts.length) - 1, css("--done"), 2);
   const k = Math.min(Math.max(done - 1, 0), pts.length - 1), [x, y] = xy(k);
   ctx.fillStyle = css("--dot"); ctx.beginPath(); ctx.arc(x, y, 7, 0, 2 * Math.PI); ctx.fill();
+  drawPos();
+}
+
+function drawPos() {
+  if (!pos) return;
+  const w = cv.width, c = w / 2, R = w / 2 - 14, rmax = +$("rmax").value || 100;
+  const r = Math.min(Math.max(pos.mm, 0) / rmax, 1.05) * R, a = pos.deg * Math.PI / 180;
+  ctx.strokeStyle = css("--pos"); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(c + r * Math.cos(a), c - r * Math.sin(a), 11, 0, 2 * Math.PI); ctx.stroke();
 }
 
 function loadFile(f) {
@@ -191,6 +215,61 @@ $("stop").onclick = () => send({cmd: "stop"});
 $("sendForm").onsubmit = e => { e.preventDefault(); const line = $("cmd").value.trim();
   if (line) send({cmd: "send", line}); $("cmd").value = ""; };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+function buildPresets(list) {
+  presetList = list;
+  const sel = $("preset");
+  sel.length = 1;
+  list.forEach(p => sel.add(new Option(p.name, p.key)));
+}
+let regen = null;
+function presetChanged() {
+  const p = presetList.find(p => p.key === $("preset").value), box = $("params");
+  box.textContent = "";
+  if (!p) return;
+  p.params.forEach(q => {
+    const lab = document.createElement("label");
+    lab.className = "row";
+    lab.textContent = q.label + " ";
+    const inp = document.createElement("input");
+    Object.assign(inp, {type: "number", min: q.min, max: q.max, step: q.step, value: q.default});
+    inp.dataset.key = q.key;
+    inp.oninput = () => { clearTimeout(regen); regen = setTimeout(sendPreset, 250); };
+    lab.appendChild(inp);
+    box.appendChild(lab);
+  });
+  sendPreset();
+}
+function sendPreset() {
+  const key = $("preset").value;
+  if (!key || state.playing) return;
+  const values = {};
+  $("params").querySelectorAll("input").forEach(i => values[i.dataset.key] = +i.value);
+  send({cmd: "preset", key, values});
+}
+$("preset").onchange = presetChanged;
+
+// Click-to-move: table angle and radius under the pointer.
+function tablePoint(ev) {
+  const b = cv.getBoundingClientRect(), s = cv.width / b.width;
+  const x = (ev.clientX - b.left) * s - cv.width / 2, y = cv.width / 2 - (ev.clientY - b.top) * s;
+  const R = cv.width / 2 - 14, rho = Math.hypot(x, y) / R;
+  let deg = Math.atan2(y, x) * 180 / Math.PI;
+  return {deg, rho};
+}
+cv.onmousemove = ev => {
+  const {deg, rho} = tablePoint(ev), rmax = +$("rmax").value || 100;
+  $("readout").textContent = rho > 1.03 ? "" :
+    `click to move: ${((deg % 360) + 360) % 360 | 0}° · ${(Math.min(rho, 1) * rmax).toFixed(1)} mm`;
+};
+cv.onmouseleave = () => { $("readout").textContent = ""; };
+cv.onclick = ev => {
+  const {deg, rho} = tablePoint(ev);
+  if (rho > 1.03) return;
+  if (state.playing) { $("readout").textContent = "a pattern is playing: stop it to move by hand"; return; }
+  send({cmd: "goto", deg, rho: Math.min(rho, 1), rmax: +$("rmax").value || 100});
+};
+$("rmax").oninput = draw;
+
 connect(); draw(); showState();
 </script>
 </body>

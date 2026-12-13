@@ -27,6 +27,8 @@ import time
 
 from aiohttp import WSMsgType, web
 
+import presets
+
 HERE = pathlib.Path(__file__).resolve().parent
 LOG_KEEP = 300
 
@@ -68,6 +70,9 @@ class WebApp:
         self.i_first = 0
         self.last_state = 0.0
         self.opts = {}
+        self.pos = None                     # last known (degrees, rho mm) from the board
+        self.last_pos = 0.0
+        self.moving = False                 # a click-to-move is under way
         board.add_listener(self._on_line)
 
     # ---- plumbing ----
@@ -105,10 +110,25 @@ class WebApp:
     def _dispatch(self, line):  # event loop
         if self.replies is not None:
             self.replies.put_nowait(line)
+        self._track_position(line)
         if self.playing and line.startswith("done"):
             return  # too chatty for the page's console too; progress covers it
         self.lines.append(line)
         self._broadcast({"type": "line", "text": line})
+
+    POS_RE = re.compile(r"T=-?\d+ \((-?[\d.]+) deg\)\s+R=-?\d+ \(rho (-?[\d.]+) mm\)")
+
+    def _track_position(self, line):
+        """Pick the magnet's position out of status and done: lines, for the
+        marker on the preview (throttled while a pattern streams)."""
+        m = self.POS_RE.search(line)
+        if not m:
+            return
+        self.pos = (float(m.group(1)), float(m.group(2)))
+        now = time.monotonic()
+        if not self.playing or now - self.last_pos > 0.2:
+            self.last_pos = now
+            self._broadcast({"type": "pos", "deg": self.pos[0], "mm": self.pos[1]})
 
     def _broadcast(self, msg):
         data = json.dumps(msg)
@@ -141,6 +161,11 @@ class WebApp:
         await ws.prepare(request)
         self.sockets.add(ws)
         await ws.send_str(json.dumps({"type": "log", "lines": list(self.lines)}))
+        await ws.send_str(json.dumps({"type": "presets", "presets": presets.catalogue()}))
+        if self.pos:
+            await ws.send_str(json.dumps({"type": "pos", "deg": self.pos[0], "mm": self.pos[1]}))
+        else:
+            self.board.send("?")  # learn where the magnet is, for the marker
         if self.points:
             await ws.send_str(json.dumps(self._pattern_msg()))
         self._state(force=True)
@@ -165,16 +190,19 @@ class WebApp:
     async def _command(self, m):
         cmd = m.get("cmd")
         if cmd == "load":
-            if self.playing:
-                raise RuntimeError("stop the pattern before loading another")
             points, bad = parse_thr(m.get("text", ""))
             if not points:
                 raise RuntimeError("no theta-rho points found in that file")
-            self.name, self.points, self.index, self.error = m.get("name", "pattern"), points, 0, None
             note = f" ({bad} unreadable lines skipped)" if bad else ""
-            self.log(f"[web] loaded {self.name}: {len(points)} points{note}")
-            self._broadcast(self._pattern_msg())
-            self._state(force=True)
+            self._set_pattern(m.get("name", "pattern"), points, note)
+        elif cmd == "preset":
+            key = m.get("key")
+            if key not in presets.PRESETS:
+                raise RuntimeError(f"no preset {key!r}")
+            points, name = presets.generate(key, m.get("values", {}))
+            self._set_pattern(name, points, "", quiet=True)
+        elif cmd == "goto":
+            await self._goto(float(m.get("deg", 0)), float(m.get("rho", 0)), float(m.get("rmax", 100)))
         elif cmd == "play":
             if self.playing:
                 return
@@ -195,6 +223,35 @@ class WebApp:
                 self.lines.append("> " + line)
                 self._broadcast({"type": "line", "text": "> " + line})
                 self.board.send(line)
+
+    def _set_pattern(self, name, points, note, quiet=False):
+        if self.playing:
+            raise RuntimeError("stop the pattern before loading another")
+        self.name, self.points, self.index, self.error = name, points, 0, None
+        if not quiet:  # presets regenerate as sliders move: don't flood the terminal
+            self.log(f"[web] loaded {self.name}: {len(points)} points{note}")
+        self._broadcast(self._pattern_msg())
+        self._state(force=True)
+
+    async def _goto(self, deg, rho, rmax):
+        """Click-to-move: send the magnet to a point on the table. deg is the
+        table angle clicked; use whichever whole-turn copy of it is nearest
+        the arm's current angle, so it never winds round needlessly."""
+        if self.playing:
+            raise RuntimeError("a pattern is playing; stop it first")
+        if self.moving:
+            raise RuntimeError("still moving to the last click")
+        rho = min(max(rho, 0.0), 1.0)
+        self.moving = True
+        self.replies = asyncio.Queue()
+        try:
+            cur = await self._current_degrees()
+            target = deg + round((cur - deg) / 360.0) * 360.0
+            self.board.send(f"P {target:.3f} {rho * rmax:.2f}")
+            await self._reply(lambda l: l.startswith(("done", "? ")) or "stopped" in l, timeout=600)
+        finally:
+            self.replies = None
+            self.moving = False
 
     # ---- player ----
 
