@@ -53,6 +53,12 @@
   canvas { cursor: crosshair; }
   .readout { font-family: var(--mono); font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 8px 0 0; }
   .or { color: var(--muted); font-size: 13px; margin: 12px 0 8px; }
+  .axes { display: grid; grid-template-columns: 22px 1fr auto auto auto auto; gap: 6px 6px; align-items: center; margin-top: 10px; }
+  .axes b { font-family: var(--mono); }
+  .axes .pos { font-family: var(--mono); font-size: 13px; text-align: right; padding-right: 6px; color: var(--muted); }
+  .axes button, .mbuttons button { padding: 5px 10px; }
+  .mbuttons { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  button.danger { background: var(--bad); border-color: var(--bad); color: var(--panel); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -95,6 +101,19 @@
       <div class="error" id="err"></div>
     </section>
     <section>
+      <h2>Machine</h2>
+      <label class="row">Jog step (motor steps)
+        <select id="jogStep"><option>1</option><option>10</option><option selected>100</option><option>1000</option><option value="3200">3200 (1 turn)</option></select></label>
+      <div class="axes" id="axes"></div>
+      <div class="mbuttons">
+        <button class="danger" data-m="stop">Stop</button>
+        <button data-m="off">Motors off</button>
+        <button data-m="?">Refresh</button>
+      </div>
+      <p class="hint">Raw motor steps. Home is always in the − direction (E homes on any switch); jogs on X/Y still
+        obey rlimit. Disabled while a pattern plays, except Stop.</p>
+    </section>
+    <section>
       <h2>Console</h2>
       <div id="log"></div>
       <form id="sendForm"><input type="text" id="cmd" placeholder="firmware command, e.g. ? or home X" autocomplete="off"></form>
@@ -119,6 +138,7 @@ function connect() {
     else if (m.type === "state") { state = m; showState(); draw(); }
     else if (m.type === "presets") buildPresets(m.presets);
     else if (m.type === "pos") { pos = m; draw(); }
+    else if (m.type === "axes") showAxes(m.axes);
   };
 }
 const send = obj => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
@@ -158,6 +178,7 @@ function showState() {
   $("pause").textContent = state.paused ? "Resume" : "Pause";
   $("stop").disabled = !state.playing;
   $("loadBtn").disabled = state.playing;
+  document.querySelectorAll("[data-m], .axes button").forEach(b => b.disabled = state.playing && b.dataset.m !== "stop");
   if (!state.playing && state.error && /point (\d+)/.test(state.error)) {
     // offer to resume where it stopped
     $("start").value = Math.max(1, state.index || 1);
@@ -269,6 +290,32 @@ cv.onclick = ev => {
   send({cmd: "goto", deg, rho: Math.min(rho, 1), rmax: +$("rmax").value || 100});
 };
 $("rmax").oninput = draw;
+
+// Machine panel: jog, home and zero the raw axes.
+const machine = line => send({cmd: "machine", line});
+function buildAxes() {
+  const box = $("axes");
+  for (const a of "XYZE") {
+    const name = document.createElement("b"); name.textContent = a;
+    const p = document.createElement("span"); p.className = "pos"; p.id = "pos" + a; p.textContent = "–";
+    box.append(name, p);
+    for (const [label, fn] of [["−", () => machine(`${a} -${$("jogStep").value}`)],
+                               ["+", () => machine(`${a} ${$("jogStep").value}`)],
+                               ["Home", () => machine(`home ${a}`)],
+                               ["Zero", () => machine(`zero ${a}`)]]) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.title = {"−": `jog ${a} −`, "+": `jog ${a} +`, Home: `home ${a}`, Zero: `zero ${a}`}[label];
+      b.onclick = fn;
+      box.appendChild(b);
+    }
+  }
+}
+function showAxes(axes) {
+  for (const [a, v] of Object.entries(axes)) { const e = $("pos" + a); if (e) e.textContent = v.toLocaleString(); }
+}
+document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => machine(b.dataset.m));
+buildAxes();
 
 connect(); draw(); showState();
 </script>

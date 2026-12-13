@@ -73,6 +73,7 @@ class WebApp:
         self.pos = None                     # last known (degrees, rho mm) from the board
         self.last_pos = 0.0
         self.moving = False                 # a click-to-move is under way
+        self.axes = {}                      # raw motor positions, X/Y/Z/E -> steps
         board.add_listener(self._on_line)
 
     # ---- plumbing ----
@@ -111,12 +112,34 @@ class WebApp:
         if self.replies is not None:
             self.replies.put_nowait(line)
         self._track_position(line)
+        self._track_axes(line)
         if self.playing and line.startswith("done"):
             return  # too chatty for the page's console too; progress covers it
         self.lines.append(line)
         self._broadcast({"type": "line", "text": line})
 
     POS_RE = re.compile(r"T=-?\d+ \((-?[\d.]+) deg\)\s+R=-?\d+ \(rho (-?[\d.]+) mm\)")
+
+    AXIS_ROW_RE = re.compile(r"^\s+([XYZE])\s+(-?\d+)\s+-?\d+\s")      # status table row
+    AXIS_AT_RE = re.compile(r"\b([XYZE]) at (-?\d+)")                  # done: / stopped ... X at 200
+    AXIS_HOMED_RE = re.compile(r"^([XYZE]) homed:")                    # ... position set to 0
+    MACHINE_RE = re.compile(r"^(home [XYZE]|zero [XYZE]|[XYZE] -?\d+|off|stop|\?)$")
+
+    def _track_axes(self, line):
+        """Raw motor positions for the Machine panel, from what the board prints."""
+        changed = False
+        m = self.AXIS_ROW_RE.match(line) or self.AXIS_AT_RE.search(line)
+        if m:
+            self.axes[m.group(1)] = int(m.group(2))
+            changed = True
+        m = self.AXIS_HOMED_RE.match(line)
+        if m:
+            self.axes[m.group(1)] = 0
+            changed = True
+        if line == "zeroed":
+            self.board.send("?")  # it doesn't say which axis: ask for the table
+        if changed and not self.playing:
+            self._broadcast({"type": "axes", "axes": self.axes})
 
     def _track_position(self, line):
         """Pick the magnet's position out of status and done: lines, for the
@@ -162,6 +185,8 @@ class WebApp:
         self.sockets.add(ws)
         await ws.send_str(json.dumps({"type": "log", "lines": list(self.lines)}))
         await ws.send_str(json.dumps({"type": "presets", "presets": presets.catalogue()}))
+        if self.axes:
+            await ws.send_str(json.dumps({"type": "axes", "axes": self.axes}))
         if self.pos:
             await ws.send_str(json.dumps({"type": "pos", "deg": self.pos[0], "mm": self.pos[1]}))
         else:
@@ -217,6 +242,21 @@ class WebApp:
             if self.playing:
                 self.stop_req = True
                 self.board.send("stop")
+        elif cmd == "machine":
+            # Buttons on the Machine panel: a short whitelist of raw commands.
+            line = m.get("line", "").strip()
+            if not self.MACHINE_RE.match(line):
+                raise RuntimeError(f"not a machine command: {line!r}")
+            if self.playing and line not in ("stop", "?"):
+                raise RuntimeError("a pattern is playing; stop it first")
+            if line == "stop":
+                self.board.send_raw(b"!")  # immediate, even mid-line
+                if self.playing:
+                    self.stop_req = True
+                return
+            self.lines.append("> " + line)
+            self._broadcast({"type": "line", "text": "> " + line})
+            self.board.send(line)
         elif cmd == "send":
             line = m.get("line", "").strip()
             if line:
