@@ -1,0 +1,976 @@
+// Stepper and homing-switch test firmware for the sandgears controller:
+// an Anet V1.0-style 3D printer board (ATmega1284P, 16 MHz, CH340 USB serial).
+//
+// Build/upload (MightyCore, urboot bootloader, over USB):
+//   FQBN MightyCore:avr:1284:variant=modelP,clock=16MHz_external,BOD=4v3,
+//        bootloader=uart0,pinout=sanguino,eeprom=keep,baudrate=default
+// Serial: 115200 baud, newline-terminated commands, case-insensitive.
+//
+// Commands
+//   X 200   X-200   X+200       move X relative (any of X Y Z E; several per
+//   X=500                       line are fine: "X 200 Y -200")  / go to absolute
+//   home X                      step X in the - direction until X's switch
+//                               triggers (opens), then back until it closes
+//                               again, and set X position to 0 there. Each
+//                               phase gives up after hlimit steps. Homing is
+//                               always -: use "invert" if - is the wrong way.
+//   home E any                  ...using ANY switch (or name one: X/Y/Z)
+//   hlimit X 8000 | hlimit all N  homing step limit (default 8000); "hlimit" lists
+//   zero X | zero all           current position becomes 0 (target too)
+//   speed X 1600 | speed all N  max speed, steps/s
+//   accel X 3200 | accel all N  acceleration, steps/s^2
+//   hspeed 400                  homing speed, steps/s (constant, no ramp)
+//   invert X | invert all       reverse that axis's motor direction (toggles)
+//   homeinvert X                toggle X's switch between normally-closed
+//                               (default: triggered when HIGH) and
+//                               normally-open (triggered when LOW)
+//   on | off                    enable / disable (free-wheel) the drivers
+//   stop  or  !                 stop everything at once (! works mid-line)
+//   ?  or  status               positions, targets, speeds, switch states
+//   defaults                    reset the saved settings (below) to defaults
+//
+// Saved in EEPROM whenever they change, and loaded at boot: invert,
+// homeinvert, hlimit and couple. Speeds and positions are not saved.
+//
+// Polar (machine) coordinates, X = radius motor, Y = arm motor; see "Polar
+// coordinates" below for the coupling between them:
+//   T 900   R-200   T=14400 R=0 coordinated move of arm angle T (Y steps, 40
+//                               per degree) and radius R (rack steps, 48.50
+//                               per mm); X and Y move together on one ramp
+//   P 90 50                     arm to 90 degrees, magnet to 50 mm (absolute)
+//   couple + | - | off          sign of the X compensation (find it by test)
+//   zero T | zero R             arm angle / radius here becomes 0
+// Homing X sets R = 0, which is rho = RHO_HOME (1.2 mm). Raw X/Y moves are
+// refused while a polar move runs; Z and E are unaffected.
+//
+// Positions are in steps and start at 0 after every boot. Drivers enable
+// automatically on any move and stay enabled (holding torque) until "off".
+// X, Y and E share one enable line on this board, so they enable together.
+// Ordinary moves ignore the switches; only "home" watches them.
+
+#include <Arduino.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <stddef.h>
+#include <EEPROM.h>
+
+#if !defined(__AVR_ATmega1284P__)
+#error Build for the ATmega1284P (MightyCore, Sanguino pinout).
+#endif
+
+// ---- Pins (Sanguino numbering, from Marlin's pins_ANET_10.h) ----
+const uint8_t PIN_EN_XYE = 14;  // shared enable for X, Y, E (active low)
+const uint8_t PIN_EN_Z = 26;    // Z enable (active low)
+const uint8_t PIN_HEATER_0 = 13;
+const uint8_t PIN_HEATER_BED = 12;
+const uint8_t PIN_FAN = 4;
+
+const uint8_t NUM_AXES = 4;
+const uint8_t NUM_SWITCHES = 3;
+const uint8_t SWITCH_PINS[NUM_SWITCHES] = {18, 19, 20};  // X, Y, Z endstops
+const char SWITCH_NAMES[NUM_SWITCHES] = {'X', 'Y', 'Z'};
+const int8_t SWITCH_ANY = -1;
+
+// ---- Defaults ----
+const float DEFAULT_SPEED = 1600;   // steps/s (1/2 rev/s at 1/16 microstepping)
+const float DEFAULT_ACCEL = 3200;   // steps/s^2
+const float DEFAULT_HSPEED = 400;   // homing steps/s
+const long DEFAULT_HLIMIT = 8000;   // homing step limit per phase (X: ~165 mm of rack)
+
+struct Axis {
+  char name;
+  uint8_t stepPin, dirPin, enPin;
+  int8_t ownSwitch;        // index into SWITCH_PINS, or SWITCH_ANY if none
+
+  long pos = 0, target = 0;
+  float v = 0;             // current speed, steps/s; 0 = stopped
+  float vmax = DEFAULT_SPEED, acc = DEFAULT_ACCEL;
+  int8_t dir = 1;          // direction of current motion
+  bool dirInvert = false;  // swap which DIR level means "+"
+  unsigned long nextUs = 0;
+  bool busy = false;       // a move is in progress; report when it ends
+
+  bool homing = false;
+  int8_t homeDir = 0, homeSwitch = SWITCH_ANY;
+  long hlimit = DEFAULT_HLIMIT;  // homing gives up after this many steps (each phase)
+  long homeLeft = 0, homeTaken = 0, homeLimit = 0;
+  uint8_t homeHits = 0;
+  uint8_t homePhase = 0;   // 0 seek the switch, 1 back off until it closes
+  int8_t homeHit = 0;      // which switch triggered in phase 0
+};
+
+Axis axes[NUM_AXES];
+float homingSpeed = DEFAULT_HSPEED;
+bool driversOn = false;
+
+// Polar state (see "Polar coordinates" below)
+int8_t couple = 0;  // 0 off, +1 / -1: sign of the X compensation
+long rBase = 0;     // X offset that makes R = 0 at the homed radius
+
+// A coordinated straight-line move of the X and Y motors on one timeline,
+// with one accel/decel ramp: the major axis steps every tick, the other is
+// spread evenly through it (Bresenham), so the coupling is honoured all the
+// way along, not just at the ends.
+struct Line {
+  bool active = false;
+  long n = 0, i = 0;       // ticks in total, ticks done
+  long dx = 0, dy = 0;     // |steps| for X and Y
+  long ex = 0, ey = 0;     // Bresenham accumulators
+  float v = 0, vmax = 0, acc = 0;
+  unsigned long nextUs = 0;
+} ln;
+
+static void printPolar();
+
+// Switch state, debounced, for change reports
+// true: normally-closed switch to ground, triggered (open) reads HIGH. The
+// board's endstops are NC. false: normally-open, triggered reads LOW.
+bool switchTrigHigh[NUM_SWITCHES] = {true, true, true};
+bool switchReported[NUM_SWITCHES];
+uint8_t switchStable[NUM_SWITCHES];
+
+// ---- Hardware helpers ----
+
+static void setOutput(uint8_t pin, uint8_t level) {
+  digitalWrite(pin, level);
+  pinMode(pin, OUTPUT);
+}
+
+static void setDrivers(bool on) {
+  digitalWrite(PIN_EN_XYE, on ? LOW : HIGH);
+  digitalWrite(PIN_EN_Z, on ? LOW : HIGH);
+  if (on && !driversOn) delay(2);  // let the drivers wake before stepping
+  driversOn = on;
+}
+
+static bool switchRawHigh(uint8_t i) { return digitalRead(SWITCH_PINS[i]) == HIGH; }
+
+// A broken or unplugged NC switch also reads HIGH, i.e. "triggered": fail-safe.
+static bool switchTriggered(uint8_t i) { return switchRawHigh(i) == switchTrigHigh[i]; }
+
+// which: a switch index, or SWITCH_ANY. Returns the triggered switch index, or -1.
+static int8_t checkSwitch(int8_t which) {
+  if (which != SWITCH_ANY) return switchTriggered(which) ? which : -1;
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++)
+    if (switchTriggered(i)) return i;
+  return -1;
+}
+
+static void setDir(Axis &a, int8_t d) {
+  a.dir = d;
+  digitalWrite(a.dirPin, (d > 0) != a.dirInvert ? HIGH : LOW);
+  delayMicroseconds(2);  // A4988 direction setup time
+}
+
+static void pulse(Axis &a) {
+  digitalWrite(a.stepPin, HIGH);
+  delayMicroseconds(2);
+  digitalWrite(a.stepPin, LOW);
+  a.pos += a.dir;
+}
+
+// ---- Reporting ----
+
+static void printAxisPos(const Axis &a) {
+  Serial.print(a.name);
+  Serial.print(F(" at "));
+  Serial.println(a.pos);
+}
+
+static void printSwitch(uint8_t i) {
+  Serial.print(SWITCH_NAMES[i]);
+  Serial.print('=');
+  Serial.print(switchTriggered(i) ? F("TRIGGERED") : F("open"));
+  Serial.print(switchRawHigh(i) ? F("(H)") : F("(L)"));
+}
+
+static void printStatus() {
+  Serial.println(F("axis      pos   target  speed/max   accel  hlimit  state"));
+  for (Axis &a : axes) {
+    char line[80];
+    snprintf(line, sizeof(line), "  %c %9ld %9ld %5d/%-5d %6d %7ld  ", a.name, a.pos, a.target,
+             (int)a.v, (int)a.vmax, (int)a.acc, a.hlimit);
+    Serial.print(line);
+    Serial.print(a.homing ? F("homing") : (a.busy ? F("moving") : F("idle")));
+    Serial.println(a.dirInvert ? F(", dir inverted") : F(""));
+  }
+  Serial.print(F("switches: "));
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++) {
+    printSwitch(i);
+    Serial.print(switchTrigHigh[i] ? F(" NC   ") : F(" NO   "));
+  }
+  Serial.println();
+  Serial.print(F("polar: "));
+  printPolar();
+  Serial.print(ln.active ? F(", moving") : F(""));
+  Serial.print(F(", coupling "));
+  Serial.println(couple > 0 ? F("+") : couple < 0 ? F("-") : F("off"));
+  Serial.print(F("drivers "));
+  Serial.print(driversOn ? F("on") : F("off"));
+  Serial.print(F(", homing speed "));
+  Serial.println((int)homingSpeed);
+}
+
+static void printHelp() {
+  Serial.println(F("X 200 | X-200 | X=500 | home X [X|Y|Z|any] | hlimit X|all N | zero X|all"));
+  Serial.println(F("speed X|all N | accel X|all N | hspeed N"));
+  Serial.println(F("invert X|all (motor direction) | homeinvert X|Y|Z (NC <-> NO switch)"));
+  Serial.println(F("polar: T 900 | R-200 | T=14400 R=0 | P <deg> <mm> | couple +|-|off | zero T|R"));
+  Serial.println(F("on | off | stop | ! | ? | help | defaults (reset saved settings)"));
+}
+
+// ---- Motion ----
+
+static float startSpeed(const Axis &a) {
+  float vs = sqrtf(2.0f * a.acc);  // speed after one step from rest
+  return vs < a.vmax ? vs : a.vmax;
+}
+
+static void stopLine();
+
+static void stopAll(const __FlashStringHelper *why) {
+  stopLine();
+  for (Axis &a : axes) {
+    if (a.busy || a.homing) {
+      Serial.print(why);
+      Serial.print(' ');
+      printAxisPos(a);
+    }
+    a.target = a.pos;
+    a.v = 0;
+    a.homing = false;
+    a.busy = false;
+  }
+}
+
+static void homedX();
+
+static void endHoming(Axis &a) {
+  a.homing = false;
+  a.busy = false;
+  a.target = a.pos;
+}
+
+// Two phases:
+//  0 seek:    step in the requested direction until the switch triggers
+//             (an NC switch opens).
+//  1 release: reverse, step until that same switch is no longer triggered
+//             (closes again); that spot becomes position 0.
+// Each phase is limited to the N steps given to "home". A phase change needs
+// two consecutive reads, one step apart, to ignore contact bounce.
+static void serviceHoming(Axis &a, unsigned long now) {
+  if (a.homePhase == 0) {
+    int8_t hit = checkSwitch(a.homeSwitch);
+    a.homeHits = hit >= 0 ? a.homeHits + 1 : 0;
+    if (a.homeHits >= 2) {
+      a.homeHit = hit;
+      a.homePhase = 1;
+      a.homeHits = 0;
+      a.homeLeft = a.homeLimit;
+      Serial.print(a.name);
+      Serial.print(F(" switch "));
+      Serial.print(SWITCH_NAMES[hit]);
+      Serial.print(F(" triggered after "));
+      Serial.print(a.homeTaken);
+      Serial.println(F(" steps; backing off until it closes"));
+      a.homeTaken = 0;
+      setDir(a, -a.dir);
+    }
+  } else {
+    a.homeHits = switchTriggered(a.homeHit) ? 0 : a.homeHits + 1;
+    if (a.homeHits >= 2) {
+      endHoming(a);
+      a.pos = a.target = 0;
+      if (&a == &axes[0]) homedX();   // X is the radius: R = 0 here (rho = RHO_HOME)
+      Serial.print(a.name);
+      Serial.print(F(" homed: switch "));
+      Serial.print(SWITCH_NAMES[a.homeHit]);
+      Serial.print(F(" closed again after "));
+      Serial.print(a.homeTaken);
+      Serial.println(F(" steps back; position set to 0"));
+      return;
+    }
+  }
+  if (a.homeLeft <= 0) {
+    endHoming(a);
+    Serial.print(a.name);
+    Serial.print(a.homePhase == 0 ? F(" homing FAILED: no switch within ")
+                                  : F(" homing FAILED: switch did not close again within "));
+    Serial.print(a.homeTaken);
+    Serial.print(F(" steps; "));
+    printAxisPos(a);
+    return;
+  }
+  pulse(a);
+  a.homeLeft--;
+  a.homeTaken++;
+  a.nextUs += (unsigned long)(1e6f / homingSpeed);
+  if ((long)(now - a.nextUs) > 100000L) a.nextUs = now;  // fell far behind
+}
+
+static void serviceAxis(Axis &a, unsigned long now) {
+  if ((long)(now - a.nextUs) < 0) return;
+  if (a.homing) {
+    serviceHoming(a, now);
+    return;
+  }
+
+  float vs = startSpeed(a);
+  if (a.v == 0) {
+    long delta = a.target - a.pos;
+    if (delta == 0) {
+      if (a.busy) {
+        a.busy = false;
+        Serial.print(F("done: "));
+        printAxisPos(a);
+      }
+      return;
+    }
+    if (!driversOn) setDrivers(true);
+    setDir(a, delta > 0 ? 1 : -1);
+    a.v = vs;
+    a.busy = true;
+    a.nextUs = now;
+  }
+
+  // Moving in a.dir at speed a.v: take one step, then pick the next speed.
+  pulse(a);
+  long ahead = (a.target - a.pos) * a.dir;  // steps left this way; <= 0 means turn round
+  float v2 = a.v * a.v;
+  if (ahead <= 0 && a.v <= vs * 1.01f) {
+    a.v = 0;                                 // stopped; restart (maybe reversed) next time
+    a.nextUs += (unsigned long)(1e6f / vs);
+    return;
+  }
+  float stopSteps = (v2 - vs * vs) / (2.0f * a.acc);
+  if (ahead <= 0 || ahead <= stopSteps || a.v > a.vmax) {
+    float nv2 = v2 - 2.0f * a.acc;           // decelerate
+    a.v = nv2 > vs * vs ? sqrtf(nv2) : vs;
+  } else if (a.v < a.vmax) {
+    float nv = sqrtf(v2 + 2.0f * a.acc);     // accelerate
+    a.v = nv < a.vmax ? nv : a.vmax;
+  }
+  a.nextUs += (unsigned long)(1e6f / a.v);
+  if ((long)(now - a.nextUs) > 100000L) a.nextUs = now;
+}
+
+static void pollSwitches() {
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++) {
+    bool t = switchTriggered(i);
+    if (t == switchReported[i]) {
+      switchStable[i] = 0;
+    } else if (++switchStable[i] >= 50) {  // ~50 consistent polls before reporting
+      switchReported[i] = t;
+      switchStable[i] = 0;
+      Serial.print(F("switch "));
+      printSwitch(i);
+      Serial.println();
+    }
+  }
+}
+
+// ---- Polar coordinates: arm angle T and magnet radius R ----
+//
+// X drives the centre pinion (lifted motor), Y the ring gear (driving motor).
+// The rack is fixed to the arm, so the carriage only moves when the centre
+// pinion turns relative to the arm. Turning the arm with X held still rolls
+// the rack round the pinion and slides the carriage. To hold the radius, X
+// must follow the arm: X += (g1/g2) * Y = 2/9 of each Y step, sign set by
+// "couple" (it depends on motor and DIR polarity, so is found by test).
+//
+//   T = Y motor steps                   (arm angle; 40 steps per degree)
+//   R = X - coupling(Y) - rBase         (rack steps; 48.50 steps per mm)
+//
+// T and R are always derived from the motor positions, so raw X/Y moves and
+// polar moves stay consistent. Constants: config.scad's kinematics block.
+
+const long MOTOR_STEPS = 200L * 16;            // full steps x microsteps per motor rev
+const long G1_TEETH = 20, G2_TEETH = 90;       // driving pinion, ring gear
+const long CP_TEETH = 14;                      // centre pinion
+const float C_MOD = 1.5;                       // centre pinion / rack module
+const float RHO_HOME = 1.2;                    // mm: radius where homing zeroes X
+                                               // (switch closes again: homing.scad rho_reset)
+const float T_STEPS_PER_DEG = MOTOR_STEPS * (float)G2_TEETH / G1_TEETH / 360.0f;   // 40
+const float R_STEPS_PER_MM = MOTOR_STEPS / (CP_TEETH * C_MOD * (float)M_PI);       // 48.50
+const uint8_t AX_X = 0, AX_Y = 1;
+
+static long roundDiv(long a, long b) { return a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b); }
+
+// X steps that undo the rack rolling round the pinion, with the arm at Y = t.
+// Rounded from the absolute position, so the error never exceeds half a step.
+static long coupling(long t) { return couple * roundDiv(G1_TEETH * t, G2_TEETH); }
+
+static long polarT() { return axes[AX_Y].pos; }
+static long polarR() { return axes[AX_X].pos - coupling(axes[AX_Y].pos) - rBase; }
+static void setRZero() { rBase = axes[AX_X].pos - coupling(axes[AX_Y].pos); }
+
+static void printPolar() {
+  Serial.print(F("T="));
+  Serial.print(polarT());
+  Serial.print(F(" ("));
+  Serial.print(polarT() / T_STEPS_PER_DEG, 2);
+  Serial.print(F(" deg)  R="));
+  Serial.print(polarR());
+  Serial.print(F(" (rho "));
+  Serial.print(RHO_HOME + polarR() / R_STEPS_PER_MM, 2);
+  Serial.print(F(" mm)"));
+}
+
+static float lineStartSpeed() {
+  float vs = sqrtf(2.0f * ln.acc);
+  return vs < ln.vmax ? vs : ln.vmax;
+}
+
+static void lineStart(long xt, long yt) {
+  Axis &x = axes[AX_X], &y = axes[AX_Y];
+  long dx = xt - x.pos, dy = yt - y.pos;
+  ln.dx = labs(dx);
+  ln.dy = labs(dy);
+  ln.n = ln.dx > ln.dy ? ln.dx : ln.dy;
+  if (ln.n == 0) {
+    Serial.print(F("done (already there): "));
+    printPolar();
+    Serial.println();
+    return;
+  }
+  if (!driversOn) setDrivers(true);
+  setDir(x, dx >= 0 ? 1 : -1);
+  setDir(y, dy >= 0 ? 1 : -1);
+  ln.i = 0;
+  ln.ex = ln.ey = ln.n / 2;
+  ln.vmax = x.vmax < y.vmax ? x.vmax : y.vmax;
+  ln.acc = x.acc < y.acc ? x.acc : y.acc;
+  ln.v = lineStartSpeed();
+  ln.nextUs = micros();
+  ln.active = true;
+  x.target = xt;
+  y.target = yt;
+  x.busy = y.busy = true;
+  x.v = y.v = 0;
+}
+
+static void lineEnd() {
+  ln.active = false;
+  axes[AX_X].target = axes[AX_X].pos;
+  axes[AX_Y].target = axes[AX_Y].pos;
+  axes[AX_X].busy = axes[AX_Y].busy = false;
+}
+
+static void stopLine() {
+  if (!ln.active) return;
+  lineEnd();
+  Serial.print(F("stopped polar move at "));
+  printPolar();
+  Serial.println();
+}
+
+static void serviceLine(unsigned long now) {
+  if (!ln.active || (long)(now - ln.nextUs) < 0) return;
+  ln.ex += ln.dx;
+  if (ln.ex >= ln.n) {
+    ln.ex -= ln.n;
+    pulse(axes[AX_X]);
+  }
+  ln.ey += ln.dy;
+  if (ln.ey >= ln.n) {
+    ln.ey -= ln.n;
+    pulse(axes[AX_Y]);
+  }
+  long left = ln.n - ++ln.i;
+  if (left <= 0) {
+    lineEnd();
+    Serial.print(F("done: "));
+    printPolar();
+    Serial.println();
+    return;
+  }
+  float vs = lineStartSpeed();
+  float v2 = ln.v * ln.v;
+  float stopTicks = (v2 - vs * vs) / (2.0f * ln.acc);
+  if (left <= stopTicks || ln.v > ln.vmax) {
+    float nv2 = v2 - 2.0f * ln.acc;
+    ln.v = nv2 > vs * vs ? sqrtf(nv2) : vs;
+  } else if (ln.v < ln.vmax) {
+    float nv = sqrtf(v2 + 2.0f * ln.acc);
+    ln.v = nv < ln.vmax ? nv : ln.vmax;
+  }
+  ln.nextUs += (unsigned long)(1e6f / ln.v);
+  if ((long)(now - ln.nextUs) > 100000L) ln.nextUs = now;
+}
+
+static bool polarBusy() {
+  const Axis &x = axes[AX_X], &y = axes[AX_Y];
+  return ln.active || x.busy || y.busy || x.homing || y.homing;
+}
+
+static void homedX() { setRZero(); }
+
+static void polarGo(long t, long r) {
+  lineStart(r + coupling(t) + rBase, t);
+  if (couple == 0) Serial.println(F("(coupling off: R is raw X; set it with couple + or couple -)"));
+}
+
+// ---- Settings kept in EEPROM ----
+//
+// Motor direction inversions, switch polarity (NC/NO), homing limits and the
+// coupling sign are saved whenever they change and loaded at boot. EEPROM
+// survives power-off and firmware uploads (the urboot upload leaves it alone,
+// and the fuses keep it across a chip erase). "defaults" resets them.
+
+struct Settings {
+  uint16_t magic;
+  uint8_t version;
+  uint8_t dirInvert;            // bit per axis
+  uint8_t trigHigh;             // bit per switch: 1 = NC (triggered when HIGH)
+  int8_t couple;
+  long hlimit[NUM_AXES];
+  uint8_t check;                // sum of the bytes above
+};
+const uint16_t SETTINGS_MAGIC = 0x5347;  // "SG"
+const uint8_t SETTINGS_VERSION = 1;
+const int SETTINGS_ADDR = 0;
+
+// (takes bytes, not a Settings&: Arduino's generated prototypes come before the struct)
+static uint8_t settingsSum(const void *settings) {
+  const uint8_t *p = (const uint8_t *)settings;
+  uint8_t sum = 0;
+  for (size_t k = 0; k < offsetof(Settings, check); k++) sum += p[k];
+  return sum;
+}
+
+static void saveSettings() {
+  Settings s;
+  memset(&s, 0, sizeof(s));
+  s.magic = SETTINGS_MAGIC;
+  s.version = SETTINGS_VERSION;
+  for (uint8_t i = 0; i < NUM_AXES; i++) {
+    if (axes[i].dirInvert) s.dirInvert |= 1 << i;
+    s.hlimit[i] = axes[i].hlimit;
+  }
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++)
+    if (switchTrigHigh[i]) s.trigHigh |= 1 << i;
+  s.couple = couple;
+  s.check = settingsSum(&s);
+  EEPROM.put(SETTINGS_ADDR, s);  // only rewrites bytes that changed
+  Serial.println(F("(settings saved)"));
+}
+
+static void applyDefaults() {
+  for (Axis &a : axes) {
+    a.dirInvert = false;
+    a.hlimit = DEFAULT_HLIMIT;
+  }
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchTrigHigh[i] = true;
+  couple = 0;
+  rBase = 0;
+}
+
+static void loadSettings() {
+  Settings s;
+  EEPROM.get(SETTINGS_ADDR, s);
+  if (s.magic != SETTINGS_MAGIC || s.version != SETTINGS_VERSION || s.check != settingsSum(&s)) {
+    applyDefaults();
+    Serial.println(F("no saved settings: using defaults"));
+    return;
+  }
+  for (uint8_t i = 0; i < NUM_AXES; i++) {
+    axes[i].dirInvert = s.dirInvert & (1 << i);
+    axes[i].hlimit = s.hlimit[i];
+  }
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchTrigHigh[i] = s.trigHigh & (1 << i);
+  couple = s.couple;
+  Serial.println(F("settings loaded from EEPROM"));
+}
+
+// ---- Command parsing ----
+
+static int8_t axisIndex(char c) {
+  c = toupper((unsigned char)c);
+  for (uint8_t i = 0; i < NUM_AXES; i++)
+    if (axes[i].name == c) return i;
+  return -1;
+}
+
+static int8_t switchIndex(const char *s) {
+  if (!strcasecmp(s, "any")) return SWITCH_ANY;
+  if (s[1] != '\0') return -2;
+  char c = toupper((unsigned char)s[0]);
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++)
+    if (SWITCH_NAMES[i] == c) return i;
+  return -2;
+}
+
+static bool parseLong(const char *s, long &out) {
+  if (!s || !*s) return false;
+  char *end;
+  out = strtol(s, &end, 10);
+  return *end == '\0';
+}
+
+static bool err(const __FlashStringHelper *msg) {
+  Serial.print(F("? "));
+  Serial.println(msg);
+  return false;
+}
+
+// "X" -> bit 0 ... "E" -> bit 3, "all" -> all bits; 0 (after an error message) if bad.
+static uint8_t axisMask(const char *which) {
+  if (!which) return err(F("which axis?")), 0;
+  if (!strcasecmp(which, "all")) return (1 << NUM_AXES) - 1;
+  int8_t i = which[1] == '\0' ? axisIndex(which[0]) : -1;
+  if (i < 0) return err(F("axis must be X, Y, Z, E or all")), 0;
+  return 1 << i;
+}
+
+// "home X [X|Y|Z|any]": always in the - direction, up to that axis's hlimit.
+static void cmdHome(char *axisTok, char *switchTok, char *extraTok) {
+  int8_t i = (axisTok && axisTok[1] == '\0') ? axisIndex(axisTok[0]) : -1;
+  long dummy;
+  if (i < 0 || extraTok) {
+    err(F("usage: home X [X|Y|Z|any]  (always -; limit: hlimit X N; reverse: invert X)"));
+    return;
+  }
+  if (switchTok && parseLong(switchTok, dummy)) {
+    err(F("homing is always in the - direction; set the limit with hlimit X N"));
+    return;
+  }
+  long n = -axes[i].hlimit;
+  if (ln.active && (i == AX_X || i == AX_Y)) {
+    err(F("X/Y busy with a polar move; stop first"));
+    return;
+  }
+  Axis &a = axes[i];
+  int8_t sw = a.ownSwitch;
+  if (switchTok) {
+    sw = switchIndex(switchTok);
+    if (sw == -2) {
+      err(F("switch must be X, Y, Z or any"));
+      return;
+    }
+  }
+  a.target = a.pos;
+  a.v = 0;
+  if (!driversOn) setDrivers(true);
+  setDir(a, n > 0 ? 1 : -1);
+  a.homing = true;
+  a.busy = true;
+  a.homeSwitch = sw;
+  a.homeLimit = a.homeLeft = labs(n);
+  a.homeTaken = 0;
+  a.homeHits = 0;
+  a.homePhase = 0;
+  a.nextUs = micros();
+  Serial.print(F("homing "));
+  Serial.print(a.name);
+  Serial.print(F(" -, up to "));
+  Serial.print(labs(n));
+  Serial.print(F(" steps, on switch "));
+  if (sw == SWITCH_ANY) Serial.println(F("ANY"));
+  else Serial.println(SWITCH_NAMES[sw]);
+}
+
+// "X 200", "X-200", "X+200", "X=500", "X = 500" ... repeated for several axes.
+static bool cmdMoves(char *tok) {
+  while (tok) {
+    int8_t i = axisIndex(tok[0]);
+    if (i < 0) return err(F("unknown command (try help)"));
+    char *rest = tok + 1;
+    if (*rest == '\0') rest = strtok(nullptr, " \t");
+    if (!rest) return err(F("missing step count"));
+    bool absolute = false;
+    if (*rest == '=') {
+      absolute = true;
+      rest++;
+      if (*rest == '\0') rest = strtok(nullptr, " \t");
+    }
+    long n;
+    if (!parseLong(rest, n)) return err(F("bad step count"));
+    Axis &a = axes[i];
+    if (a.homing) return err(F("axis is homing; stop first"));
+    if (ln.active && (i == AX_X || i == AX_Y)) return err(F("X/Y busy with a polar move; stop first"));
+    a.target = absolute ? n : a.target + n;
+    tok = strtok(nullptr, " \t");
+  }
+  return true;
+}
+
+// "T 900", "T-900", "T=14400", "R 200", "R=0" ... T and R together or alone.
+// Relative values are from where the axes are now. One coordinated move.
+static bool cmdPolar(char *tok) {
+  if (polarBusy()) return err(F("X/Y busy; wait or stop first"));
+  long t = polarT(), r = polarR();
+  while (tok) {
+    char which = toupper((unsigned char)tok[0]);
+    if (which != 'T' && which != 'R') return err(F("polar moves take T and R only"));
+    char *rest = tok + 1;
+    if (*rest == '\0') rest = strtok(nullptr, " \t");
+    if (!rest) return err(F("missing step count"));
+    bool absolute = false;
+    if (*rest == '=') {
+      absolute = true;
+      rest++;
+      if (*rest == '\0') rest = strtok(nullptr, " \t");
+    }
+    long n;
+    if (!parseLong(rest, n)) return err(F("bad step count"));
+    long &v = which == 'T' ? t : r;
+    v = absolute ? n : v + n;
+    tok = strtok(nullptr, " \t");
+  }
+  polarGo(t, r);
+  return true;
+}
+
+static bool parseFloat(const char *s, float &out) {
+  if (!s || !*s) return false;
+  char *end;
+  out = strtod(s, &end);
+  return *end == '\0';
+}
+
+// "P 90 50": arm to 90 degrees, magnet to 50 mm radius (absolute).
+static void cmdP(char *degTok, char *mmTok) {
+  float deg, mm;
+  if (!parseFloat(degTok, deg) || !parseFloat(mmTok, mm)) {
+    err(F("usage: P <degrees> <mm>"));
+    return;
+  }
+  if (polarBusy()) {
+    err(F("X/Y busy; wait or stop first"));
+    return;
+  }
+  polarGo(lround(deg * T_STEPS_PER_DEG), lround((mm - RHO_HOME) * R_STEPS_PER_MM));
+}
+
+// couple + | - | off. Keeps R where it is (only its meaning of X changes).
+static void cmdCouple(char *tok) {
+  if (tok) {
+    int8_t c;
+    if (!strcmp(tok, "+")) c = 1;
+    else if (!strcmp(tok, "-")) c = -1;
+    else if (!strcasecmp(tok, "off")) c = 0;
+    else {
+      err(F("usage: couple + | - | off"));
+      return;
+    }
+    if (polarBusy()) {
+      err(F("X/Y busy; wait or stop first"));
+      return;
+    }
+    long r = polarR();
+    bool changed = c != couple;
+    couple = c;
+    rBase = axes[AX_X].pos - coupling(axes[AX_Y].pos) - r;
+    if (changed) saveSettings();
+  }
+  Serial.print(F("coupling "));
+  Serial.println(couple > 0 ? F("+ (X += 2/9 of each Y step)")
+                            : couple < 0 ? F("- (X -= 2/9 of each Y step)") : F("off"));
+}
+
+static void runCommand(char *line) {
+  char copy[64];
+  strncpy(copy, line, sizeof(copy) - 1);
+  copy[sizeof(copy) - 1] = '\0';
+  char *cmd = strtok(line, " \t");
+  if (!cmd) return;
+  char *a1 = strtok(nullptr, " \t");
+
+  if (!strcmp(cmd, "?") || !strcasecmp(cmd, "status")) {
+    printStatus();
+  } else if (!strcasecmp(cmd, "help")) {
+    printHelp();
+  } else if (!strcasecmp(cmd, "stop")) {
+    stopAll(F("stopped"));
+  } else if (!strcasecmp(cmd, "on")) {
+    setDrivers(true);
+    Serial.println(F("drivers on"));
+  } else if (!strcasecmp(cmd, "off")) {
+    stopAll(F("stopped"));
+    setDrivers(false);
+    Serial.println(F("drivers off (motors free; positions may no longer be true)"));
+  } else if (!strcasecmp(cmd, "home")) {
+    char *a2 = strtok(nullptr, " \t");
+    cmdHome(a1, a2, strtok(nullptr, " \t"));
+  } else if (!strcasecmp(cmd, "zero") && a1 && (!strcasecmp(a1, "T") || !strcasecmp(a1, "R"))) {
+    if (polarBusy()) {
+      err(F("X/Y busy; wait or stop first"));
+      return;
+    }
+    if (toupper((unsigned char)a1[0]) == 'R') {
+      setRZero();
+    } else {
+      long r = polarR();  // arm angle becomes 0, radius stays put
+      axes[AX_Y].pos = axes[AX_Y].target = 0;
+      rBase = axes[AX_X].pos - coupling(0) - r;
+    }
+    printPolar();
+    Serial.println();
+  } else if (!strcasecmp(cmd, "couple")) {
+    cmdCouple(a1);
+  } else if (!strcasecmp(cmd, "P")) {
+    cmdP(a1, strtok(nullptr, " \t"));
+  } else if (!strcasecmp(cmd, "zero")) {
+    uint8_t mask = axisMask(a1);
+    if (mask == (1 << NUM_AXES) - 1) rBase = 0;
+    for (uint8_t i = 0; i < NUM_AXES; i++) {
+      if (!(mask & (1 << i))) continue;
+      Axis &a = axes[i];
+      a.pos = a.target = 0;
+      a.v = 0;
+      a.busy = a.homing = false;
+    }
+    if (mask) Serial.println(F("zeroed"));
+  } else if (!strcasecmp(cmd, "speed") || !strcasecmp(cmd, "accel")) {
+    bool isSpeed = tolower(cmd[0]) == 's';
+    uint8_t mask = axisMask(a1);
+    long n;
+    if (!mask) return;
+    if (!parseLong(strtok(nullptr, " \t"), n) || n < 1 || n > 20000) {
+      err(F("value must be 1..20000"));
+      return;
+    }
+    for (uint8_t i = 0; i < NUM_AXES; i++) {
+      if (!(mask & (1 << i))) continue;
+      if (isSpeed) axes[i].vmax = n;
+      else axes[i].acc = n;
+    }
+    Serial.println(F("ok"));
+  } else if (!strcasecmp(cmd, "hspeed")) {
+    long n;
+    if (!parseLong(a1, n) || n < 1 || n > 5000) err(F("value must be 1..5000"));
+    else {
+      homingSpeed = n;
+      Serial.println(F("ok"));
+    }
+  } else if (!strcasecmp(cmd, "invert")) {
+    uint8_t mask = axisMask(a1);
+    for (uint8_t i = 0; i < NUM_AXES; i++)
+      if ((mask & (1 << i)) && (axes[i].busy || axes[i].homing)) {
+        err(F("axis is moving; stop first"));
+        return;
+      }
+    for (uint8_t i = 0; i < NUM_AXES; i++) {
+      if (!(mask & (1 << i))) continue;
+      axes[i].dirInvert = !axes[i].dirInvert;
+      Serial.print(axes[i].name);
+      Serial.println(axes[i].dirInvert ? F(" direction inverted") : F(" direction normal"));
+    }
+    if (mask) saveSettings();
+  } else if (!strcasecmp(cmd, "hlimit")) {
+    if (!a1) {
+      for (Axis &a : axes) {
+        Serial.print(a.name);
+        Serial.print(F(" hlimit "));
+        Serial.println(a.hlimit);
+      }
+      return;
+    }
+    uint8_t mask = axisMask(a1);
+    long n;
+    if (!mask) return;
+    if (!parseLong(strtok(nullptr, " \t"), n) || n < 1 || n > 1000000L) {
+      err(F("usage: hlimit X|all N   (N steps, 1..1000000)"));
+      return;
+    }
+    for (uint8_t i = 0; i < NUM_AXES; i++)
+      if (mask & (1 << i)) axes[i].hlimit = n;
+    Serial.println(F("ok"));
+    saveSettings();
+  } else if (!strcasecmp(cmd, "defaults")) {
+    stopAll(F("stopped"));
+    applyDefaults();
+    for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchReported[i] = switchTriggered(i);
+    Serial.println(F("settings reset to defaults"));
+    saveSettings();
+  } else if (!strcasecmp(cmd, "homeinvert")) {
+    int8_t s = a1 ? switchIndex(a1) : -2;
+    if (s < 0) {
+      err(F("usage: homeinvert X|Y|Z"));
+    } else {
+      switchTrigHigh[s] = !switchTrigHigh[s];
+      switchReported[s] = switchTriggered(s);
+      Serial.print(F("switch "));
+      Serial.print(SWITCH_NAMES[s]);
+      Serial.println(switchTrigHigh[s] ? F(" normally-closed: triggered when HIGH")
+                                       : F(" normally-open: triggered when LOW"));
+      saveSettings();
+    }
+  } else {
+    // Not a word command: axis moves, parsed afresh from the untouched copy.
+    char first = toupper((unsigned char)cmd[0]);
+    if (first == 'T' || first == 'R') cmdPolar(strtok(copy, " \t"));
+    else if (cmdMoves(strtok(copy, " \t"))) Serial.println(F("ok"));
+  }
+}
+
+// ---- Setup / loop ----
+
+static char lineBuf[64];
+static uint8_t lineLen = 0;
+static bool lineOverflow = false;
+
+static void pollSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '!') {
+      stopAll(F("stopped"));
+      continue;
+    }
+    if (c == '\n' || c == '\r') {
+      if (lineOverflow) err(F("line too long"));
+      else if (lineLen > 0) {
+        lineBuf[lineLen] = '\0';
+        runCommand(lineBuf);
+      }
+      lineLen = 0;
+      lineOverflow = false;
+    } else if (lineLen < sizeof(lineBuf) - 1) {
+      lineBuf[lineLen++] = c;
+    } else {
+      lineOverflow = true;
+    }
+  }
+}
+
+void setup() {
+  // Heaters and fan off before anything else.
+  setOutput(PIN_HEATER_0, LOW);
+  setOutput(PIN_HEATER_BED, LOW);
+  setOutput(PIN_FAN, LOW);
+  setOutput(PIN_EN_XYE, HIGH);
+  setOutput(PIN_EN_Z, HIGH);
+
+  //            name step dir enable       own switch
+  const Axis defs[NUM_AXES] = {
+      {'X', 15, 21, PIN_EN_XYE, 0},
+      {'Y', 22, 23, PIN_EN_XYE, 1},
+      {'Z', 3, 2, PIN_EN_Z, 2},
+      {'E', 1, 0, PIN_EN_XYE, SWITCH_ANY},
+  };
+  for (uint8_t i = 0; i < NUM_AXES; i++) {
+    axes[i] = defs[i];
+    setOutput(axes[i].stepPin, LOW);
+    setOutput(axes[i].dirPin, LOW);
+  }
+  Serial.begin(115200);
+  Serial.println(F("sandgears stepper test ready. 'help' for commands."));
+  loadSettings();
+
+  for (uint8_t i = 0; i < NUM_SWITCHES; i++) {
+    pinMode(SWITCH_PINS[i], INPUT_PULLUP);
+    switchReported[i] = switchTriggered(i);
+  }
+  printStatus();
+}
+
+void loop() {
+  pollSerial();
+  unsigned long now = micros();
+  serviceLine(now);
+  for (uint8_t i = 0; i < NUM_AXES; i++)
+    if (!(ln.active && (i == AX_X || i == AX_Y))) serviceAxis(axes[i], now);
+  pollSwitches();
+}
