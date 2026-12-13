@@ -1,0 +1,267 @@
+"""Web app for sgterm: load a theta-rho pattern, preview it, play it on the table.
+
+Started by `sgterm --web`. Runs aiohttp on its own thread and event loop,
+sharing sgterm's serial link (Board).
+
+Theta-rho (.thr) files: one "theta rho" pair per line (space or comma
+separated); '#' starts a comment. theta is in radians and cumulative (it keeps
+counting past 2*pi, so a file can wind many turns); rho runs from 0 at the
+centre to 1 at the edge. See https://duneweaver.com/docs/polar-kinematic-101.
+
+Playback sends each point as the firmware's absolute polar move
+"P <degrees> <mm>", where mm = rho * max radius. The firmware runs each one as
+a single coordinated X/Y move, so between points the magnet follows a
+straight line in (theta, rho), a spiral segment, which is how theta-rho
+patterns are meant to be drawn, and it compensates the arm-to-radius
+coupling. The next point is sent when the firmware reports "done:".
+"""
+
+import asyncio
+import collections
+import json
+import math
+import pathlib
+import re
+import threading
+import time
+
+from aiohttp import WSMsgType, web
+
+HERE = pathlib.Path(__file__).resolve().parent
+LOG_KEEP = 300
+
+
+def parse_thr(text):
+    """Return ([(theta, rho), ...], number of unreadable lines)."""
+    points, bad = [], 0
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = re.split(r"[\s,]+", line)
+        try:
+            points.append((float(parts[0]), float(parts[1])))
+        except (ValueError, IndexError):
+            bad += 1
+    return points, bad
+
+
+class WebApp:
+    def __init__(self, board, host, port, log):
+        self.board = board
+        self.host, self.port = host, port
+        self.log = log                      # prints to the terminal
+        self.loop = None
+        self.sockets = set()
+        self.lines = collections.deque(maxlen=LOG_KEEP)
+        self.replies = None                 # asyncio.Queue while the player waits on the board
+
+        self.name = None
+        self.points = []
+        self.playing = False
+        self.paused = False
+        self.stop_req = False
+        self.index = 0
+        self.error = None
+        self.started = None
+        self.t_first = None                 # time the first pattern point was reached
+        self.i_first = 0
+        self.last_state = 0.0
+        self.opts = {}
+        board.add_listener(self._on_line)
+
+    # ---- plumbing ----
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        asyncio.run(self._main())
+
+    async def _main(self):
+        self.loop = asyncio.get_running_loop()
+        app = web.Application(client_max_size=64 * 1024 * 1024)
+        app.router.add_get("/", self._index)
+        app.router.add_get("/ws", self._ws)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        try:
+            await web.TCPSite(runner, self.host, self.port).start()
+        except OSError as e:
+            self.log(f"[web] could not listen on {self.host}:{self.port}: {e}")
+            return
+        self.log(f"[web] pattern player on http://{'localhost' if self.host in ('127.0.0.1', '0.0.0.0') else self.host}:{self.port}/")
+        await asyncio.Event().wait()
+
+    def quiet(self, line):
+        """True for board lines the terminal should not echo: the per-point
+        chatter while a pattern plays (the web page shows progress instead)."""
+        return self.playing and (line.startswith("done") or line.startswith("(coupling off"))
+
+    def _on_line(self, line):  # reader thread
+        if self.loop:
+            self.loop.call_soon_threadsafe(self._dispatch, line)
+
+    def _dispatch(self, line):  # event loop
+        if self.replies is not None:
+            self.replies.put_nowait(line)
+        if self.playing and line.startswith("done"):
+            return  # too chatty for the page's console too; progress covers it
+        self.lines.append(line)
+        self._broadcast({"type": "line", "text": line})
+
+    def _broadcast(self, msg):
+        data = json.dumps(msg)
+        for ws in list(self.sockets):
+            if not ws.closed:
+                asyncio.ensure_future(ws.send_str(data))
+
+    def _state(self, force=False):
+        now = time.monotonic()
+        if not force and now - self.last_state < 0.2:
+            return
+        self.last_state = now
+        eta = None
+        if self.playing and self.t_first and self.index > self.i_first:
+            per = (now - self.t_first) / (self.index - self.i_first)
+            eta = per * (len(self.points) - self.index)
+        self._broadcast({
+            "type": "state", "name": self.name, "total": len(self.points), "index": self.index,
+            "playing": self.playing, "paused": self.paused, "error": self.error,
+            "elapsed": (now - self.started) if self.playing and self.started else None, "eta": eta,
+        })
+
+    # ---- HTTP ----
+
+    async def _index(self, request):
+        return web.FileResponse(HERE / "sgweb.html")
+
+    async def _ws(self, request):
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        self.sockets.add(ws)
+        await ws.send_str(json.dumps({"type": "log", "lines": list(self.lines)}))
+        if self.points:
+            await ws.send_str(json.dumps(self._pattern_msg()))
+        self._state(force=True)
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    await self._command(json.loads(msg.data))
+                except Exception as e:
+                    await ws.send_str(json.dumps({"type": "line", "text": f"[web error: {e}]"}))
+        finally:
+            self.sockets.discard(ws)
+        return ws
+
+    def _pattern_msg(self):
+        th = [p[0] for p in self.points]
+        rh = [p[1] for p in self.points]
+        return {"type": "pattern", "name": self.name, "points": self.points,
+                "turns": (max(th) - min(th)) / (2 * math.pi), "rho_min": min(rh), "rho_max": max(rh)}
+
+    async def _command(self, m):
+        cmd = m.get("cmd")
+        if cmd == "load":
+            if self.playing:
+                raise RuntimeError("stop the pattern before loading another")
+            points, bad = parse_thr(m.get("text", ""))
+            if not points:
+                raise RuntimeError("no theta-rho points found in that file")
+            self.name, self.points, self.index, self.error = m.get("name", "pattern"), points, 0, None
+            note = f" ({bad} unreadable lines skipped)" if bad else ""
+            self.log(f"[web] loaded {self.name}: {len(points)} points{note}")
+            self._broadcast(self._pattern_msg())
+            self._state(force=True)
+        elif cmd == "play":
+            if self.playing:
+                return
+            if not self.points:
+                raise RuntimeError("load a pattern first")
+            self.opts = m
+            asyncio.ensure_future(self._play())
+        elif cmd == "pause":
+            self.paused = not self.paused
+            self._state(force=True)
+        elif cmd == "stop":
+            if self.playing:
+                self.stop_req = True
+                self.board.send("stop")
+        elif cmd == "send":
+            line = m.get("line", "").strip()
+            if line:
+                self.lines.append("> " + line)
+                self._broadcast({"type": "line", "text": "> " + line})
+                self.board.send(line)
+
+    # ---- player ----
+
+    async def _reply(self, want, timeout=None):
+        """Next board line for which want(line) is true."""
+        async def wait():
+            while True:
+                line = await self.replies.get()
+                if want(line):
+                    return line
+        return await asyncio.wait_for(wait(), timeout)
+
+    async def _current_degrees(self):
+        self.board.send("?")
+        try:
+            line = await self._reply(lambda l: l.startswith("polar:"), timeout=2)
+        except asyncio.TimeoutError:
+            return 0.0
+        m = re.search(r"\((-?[\d.]+) deg\)", line)
+        return float(m.group(1)) if m else 0.0
+
+    async def _play(self):
+        o = self.opts
+        rmax = float(o.get("rmax", 100))
+        sign = -1.0 if o.get("mirror") else 1.0
+        rot = float(o.get("rotate", 0))
+        start = max(0, min(int(o.get("start", 0)), len(self.points) - 1))
+
+        self.replies = asyncio.Queue()
+        self.playing, self.paused, self.stop_req, self.error = True, False, False, None
+        self.started, self.t_first, self.index = time.monotonic(), None, start
+        self._state(force=True)
+        try:
+            degs = [sign * math.degrees(t) + rot for t, _ in self.points]
+            # Shift by whole turns so the first point is the nearest copy of
+            # itself to where the arm is now, not many turns away.
+            cur = await self._current_degrees()
+            offset = round((cur - degs[start]) / 360.0) * 360.0
+            clipped = 0
+            self.log(f"[web] playing {self.name} from point {start + 1} of {len(self.points)}, "
+                     f"max radius {rmax:g} mm{', mirrored' if sign < 0 else ''}")
+            for i in range(start, len(self.points)):
+                while self.paused and not self.stop_req:
+                    await asyncio.sleep(0.1)
+                if self.stop_req:
+                    break
+                rho = self.points[i][1]
+                if rho < 0 or rho > 1:
+                    clipped += 1
+                    rho = min(max(rho, 0.0), 1.0)
+                self.board.send(f"P {degs[i] + offset:.3f} {rho * rmax:.2f}")
+                line = await self._reply(lambda l: l.startswith(("done", "? ")) or "stopped" in l)
+                if not line.startswith("done"):
+                    self.error = f"point {i + 1}: {line}"
+                    break
+                self.index = i + 1
+                if self.t_first is None:
+                    self.t_first, self.i_first = time.monotonic(), self.index
+                self._state()
+            if self.stop_req and not self.error:
+                self.error = f"stopped at point {self.index} of {len(self.points)}"
+            if clipped:
+                self.log(f"[web] {clipped} points had rho outside 0..1 and were clipped")
+        except Exception as e:
+            self.error = f"player error: {e}"
+        finally:
+            self.replies = None
+            self.playing = self.paused = False
+            self.log(f"[web] {self.error or 'pattern finished'}")
+            self._state(force=True)

@@ -15,3 +15,6 @@ firmware/stock-dump/verify-*
 # arduino-cli build output
 firmware/**/build/
 firmware/**/*.lst
+
+# Python virtual environment
+.venv/

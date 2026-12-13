@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sandgears pattern player</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #dddbd3;
+    --sand: #e9e2cf; --path: #b9b09a; --done: #8a4b16; --dot: #d0451b; --accent: #8a4b16;
+    --bad: #b3261e; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161614; --panel: #1f1f1c; --ink: #ecebe6; --muted: #9a988f; --line: #34332e;
+            --sand: #2b2820; --path: #5d574a; --done: #e0a35f; --dot: #ff7a4d; --accent: #e0a35f; --bad: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: baseline; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .conn { color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(300px, 1fr) 380px; gap: 20px; padding: 20px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; }
+  .drop.over { outline: 2px dashed var(--accent); outline-offset: -8px; }
+  aside { display: flex; flex-direction: column; gap: 14px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .stats { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .stats b { color: var(--ink); font-weight: 500; }
+  label.row { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px; margin: 6px 0; }
+  label.check { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  input[type=number], input[type=text] { font: inherit; font-family: var(--mono); font-size: 14px; padding: 5px 8px;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: 100%; }
+  .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+  .buttons { display: flex; gap: 8px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg);
+    color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .bar { height: 8px; background: var(--sand); border-radius: 4px; overflow: hidden; margin: 12px 0 6px; }
+  .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .progress { font-family: var(--mono); font-size: 13px; display: flex; justify-content: space-between; color: var(--muted); }
+  .error { color: var(--bad); font-size: 13px; margin-top: 6px; min-height: 1em; }
+  #log { font-family: var(--mono); font-size: 12px; height: 220px; overflow-y: auto; white-space: pre-wrap;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+  #log .sent { color: var(--accent); }
+  #log .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<header><h1>sandgears pattern player</h1><span class="conn" id="conn">connecting…</span></header>
+<main>
+  <div class="stage drop" id="drop">
+    <canvas id="cv" width="900" height="900" aria-label="Pattern preview"></canvas>
+    <p class="hint">Preview: theta 0 points right, positive theta turns anticlockwise, after the mirror and
+      rotate settings. Drop a .thr file here or use Load.</p>
+  </div>
+  <aside>
+    <section>
+      <h2>Pattern</h2>
+      <div class="buttons">
+        <button id="loadBtn">Load .thr…</button>
+        <input type="file" id="file" accept=".thr,.txt,text/plain" hidden>
+      </div>
+      <div class="stats" id="stats">No pattern loaded.</div>
+    </section>
+    <section>
+      <h2>Playback</h2>
+      <label class="row">Max radius (mm) <input type="number" id="rmax" value="100" min="1" max="200" step="1"></label>
+      <label class="row">Rotate (degrees) <input type="number" id="rotate" value="0" step="5"></label>
+      <label class="row">Start at point <input type="number" id="start" value="1" min="1" step="1"></label>
+      <label class="check"><input type="checkbox" id="mirror"> Mirror (reverse theta)</label>
+      <p class="hint">rho 1 is drawn at the max radius. Home X first so the radius is true; the firmware's rlimit
+        still applies.</p>
+      <div class="buttons" style="margin-top:12px">
+        <button class="primary" id="play">Play</button>
+        <button id="pause">Pause</button>
+        <button id="stop">Stop</button>
+      </div>
+      <div class="bar"><div id="bar"></div></div>
+      <div class="progress"><span id="count">–</span><span id="time"></span></div>
+      <div class="error" id="err"></div>
+    </section>
+    <section>
+      <h2>Console</h2>
+      <div id="log"></div>
+      <form id="sendForm"><input type="text" id="cmd" placeholder="firmware command, e.g. ? or home X" autocomplete="off"></form>
+    </section>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let ws, pattern = null, state = {index: 0, total: 0, playing: false};
+const cv = $("cv"), ctx = cv.getContext("2d");
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { $("conn").textContent = "connected"; };
+  ws.onclose = () => { $("conn").textContent = "disconnected, retrying…"; setTimeout(connect, 1500); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "line") addLog(m.text);
+    else if (m.type === "log") { $("log").textContent = ""; m.lines.forEach(addLog); }
+    else if (m.type === "pattern") { pattern = m; showStats(); draw(); }
+    else if (m.type === "state") { state = m; showState(); draw(); }
+  };
+}
+const send = obj => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
+
+function addLog(text) {
+  const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  const div = document.createElement("div");
+  div.textContent = text;
+  if (text.startsWith("> ")) div.className = "sent";
+  else if (text.startsWith("? ") || text.startsWith("[")) div.className = "err";
+  log.appendChild(div);
+  while (log.childNodes.length > 500) log.removeChild(log.firstChild);
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+function showStats() {
+  if (!pattern) return;
+  $("stats").innerHTML =
+    `<b>${esc(pattern.name)}</b><br>${pattern.points.length.toLocaleString()} points · ` +
+    `${pattern.turns.toFixed(1)} turns · rho ${pattern.rho_min.toFixed(3)}–${pattern.rho_max.toFixed(3)}`;
+  $("start").max = pattern.points.length;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = s => s == null ? "" : (s >= 3600 ? `${Math.floor(s / 3600)}h ` : "") +
+  `${Math.floor(s % 3600 / 60)}m ${String(Math.floor(s % 60)).padStart(2, "0")}s`;
+
+function showState() {
+  const total = state.total || 0, i = state.index || 0;
+  $("bar").style.width = total ? (100 * i / total) + "%" : "0";
+  $("count").textContent = total ? `${i.toLocaleString()} / ${total.toLocaleString()}` : "–";
+  $("time").textContent = state.playing ? `${fmt(state.elapsed)} elapsed` + (state.eta != null ? ` · ${fmt(state.eta)} left` : "") : "";
+  $("err").textContent = state.error || "";
+  $("play").disabled = state.playing || !pattern;
+  $("pause").disabled = !state.playing;
+  $("pause").textContent = state.paused ? "Resume" : "Pause";
+  $("stop").disabled = !state.playing;
+  $("loadBtn").disabled = state.playing;
+  if (!state.playing && state.error && /point (\d+)/.test(state.error)) {
+    // offer to resume where it stopped
+    $("start").value = Math.max(1, state.index || 1);
+  }
+}
+
+function draw() {
+  const w = cv.width, c = w / 2, R = w / 2 - 14;
+  ctx.clearRect(0, 0, w, w);
+  ctx.fillStyle = css("--sand");
+  ctx.beginPath(); ctx.arc(c, c, R, 0, 2 * Math.PI); ctx.fill();
+  if (!pattern) return;
+  const sign = $("mirror").checked ? -1 : 1, rot = (+$("rotate").value || 0) * Math.PI / 180;
+  const pts = pattern.points, done = state.index || 0;
+  const xy = k => { const t = sign * pts[k][0] + rot, r = Math.min(Math.max(pts[k][1], 0), 1) * R;
+                    return [c + r * Math.cos(t), c - r * Math.sin(t)]; };
+  const stroke = (from, to, colour, width) => {
+    if (to - from < 1) return;
+    ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = "round"; ctx.beginPath();
+    let [x, y] = xy(from); ctx.moveTo(x, y);
+    for (let k = from + 1; k <= to; k++) { [x, y] = xy(k); ctx.lineTo(x, y); }
+    ctx.stroke();
+  };
+  stroke(0, pts.length - 1, css("--path"), 1.2);
+  if (done > 0) stroke(0, Math.min(done, pts.length) - 1, css("--done"), 2);
+  const k = Math.min(Math.max(done - 1, 0), pts.length - 1), [x, y] = xy(k);
+  ctx.fillStyle = css("--dot"); ctx.beginPath(); ctx.arc(x, y, 7, 0, 2 * Math.PI); ctx.fill();
+}
+
+function loadFile(f) {
+  if (!f) return;
+  f.text().then(text => send({cmd: "load", name: f.name, text}));
+}
+$("loadBtn").onclick = () => $("file").click();
+$("file").onchange = e => loadFile(e.target.files[0]);
+const drop = $("drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); loadFile(e.dataTransfer.files[0]); };
+["mirror", "rotate"].forEach(id => $(id).oninput = draw);
+
+$("play").onclick = () => send({cmd: "play", rmax: +$("rmax").value, rotate: +$("rotate").value,
+                               mirror: $("mirror").checked, start: Math.max(0, (+$("start").value || 1) - 1)});
+$("pause").onclick = () => send({cmd: "pause"});
+$("stop").onclick = () => send({cmd: "stop"});
+$("sendForm").onsubmit = e => { e.preventDefault(); const line = $("cmd").value.trim();
+  if (line) send({cmd: "send", line}); $("cmd").value = ""; };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+connect(); draw(); showState();
+</script>
+</body>
+</html>
