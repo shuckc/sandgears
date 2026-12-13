@@ -19,8 +19,20 @@
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: baseline; }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; }
   header .conn { color: var(--muted); font-size: 13px; }
-  main { display: grid; grid-template-columns: minmax(300px, 1fr) 380px; gap: 20px; padding: 20px; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  main { display: flex; gap: 20px; padding: 20px; align-items: flex-start; }
+  aside { flex: 1 1 360px; min-width: 340px; max-width: 520px; }
+  /* The table preview: square, at most 60% of the window's width and no taller than the window
+     (less header and margins), pinned while the right-hand column scrolls. */
+  .stage { flex: 0 0 auto; position: sticky; top: 20px; }
+  .stage canvas { width: min(60vw, calc(100vh - 175px)); min-width: 280px; }
+  .stage p { max-width: min(60vw, calc(100vh - 175px)); }
+  @media (max-width: 860px) {
+    main { flex-direction: column; align-items: stretch; }
+    .stage { position: static; }
+    .stage canvas { width: 100%; }
+    .stage p { max-width: none; }
+    aside { max-width: none; }
+  }
   .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
   canvas { width: 100%; aspect-ratio: 1; display: block; }
   .drop.over { outline: 2px dashed var(--accent); outline-offset: -8px; }
