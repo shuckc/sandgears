@@ -33,7 +33,7 @@ QUIT_WORDS = {"q", "quit", "e", "exit"}
 
 WORDS = [
     "help", "status", "stop", "on", "off", "home", "zero", "speed", "accel",
-    "hspeed", "hlimit", "invert", "homeinvert", "couple", "defaults", "all", "any", "quit", "exit",
+    "hspeed", "hlimit", "rlimit", "invert", "homeinvert", "couple", "defaults", "all", "any", "quit", "exit",
     "X", "Y", "Z", "E", "T", "R", "P",
 ]
 
