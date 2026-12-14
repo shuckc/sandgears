@@ -61,6 +61,7 @@ class WebApp:
 
         self.name = None
         self.points = []
+        self.preset = None                  # (generator key, param=value args) when a preset is loaded
         self.playing = False
         self.paused = False
         self.stop_req = False
@@ -111,7 +112,7 @@ class WebApp:
         if proc.returncode != 0:
             raise RuntimeError(f"genpts {key}: {err.decode().strip()}")
         points, _ = parse_thr(out.decode())
-        return points, f"{spec['name']} ({', '.join(args)})"
+        return points, f"{spec['name']} ({', '.join(args)})", args
 
     # ---- plumbing ----
 
@@ -139,7 +140,7 @@ class WebApp:
     def quiet(self, line):
         """True for board lines the terminal should not echo: the per-point
         chatter while a pattern plays (the web page shows progress instead)."""
-        return self.playing and (line.startswith("done") or line.startswith("(coupling off"))
+        return self.playing and (line == "ok" or line.startswith(("job: point", "done", "(coupling off")))
 
     def _on_line(self, line):  # reader thread
         if self.loop:
@@ -150,7 +151,7 @@ class WebApp:
             self.replies.put_nowait(line)
         self._track_position(line)
         self._track_axes(line)
-        if self.playing and line.startswith("done"):
+        if self.playing and (line == "ok" or line.startswith("job: point")):
             return  # too chatty for the page's console too; progress covers it
         self.lines.append(line)
         self._broadcast({"type": "line", "text": line})
@@ -266,8 +267,9 @@ class WebApp:
             self._set_pattern(m.get("name", "pattern"), points, note)
         elif cmd == "preset":
             key = m.get("key")
-            points, name = await self._generate(key, m.get("values", {}))
+            points, name, args = await self._generate(key, m.get("values", {}))
             self._set_pattern(name, points, "", quiet=True)
+            self.preset = (key, args)  # played on the board with gen
         elif cmd == "goto":
             await self._goto(float(m.get("deg", 0)), float(m.get("rho", 0)), float(m.get("rmax", 100)))
         elif cmd == "play":
@@ -278,8 +280,10 @@ class WebApp:
             self.opts = m
             asyncio.ensure_future(self._play())
         elif cmd == "pause":
-            self.paused = not self.paused
-            self._state(force=True)
+            if self.playing:
+                self.paused = not self.paused
+                self.board.send("hold" if self.paused else "resume")
+                self._state(force=True)
         elif cmd == "stop":
             if self.playing:
                 self.stop_req = True
@@ -310,6 +314,7 @@ class WebApp:
         if self.playing:
             raise RuntimeError("stop the pattern before loading another")
         self.name, self.points, self.index, self.error = name, points, 0, None
+        self.preset = None
         if not quiet:  # presets regenerate as sliders move: don't flood the terminal
             self.log(f"[web] loaded {self.name}: {len(points)} points{note}")
         self._broadcast(self._pattern_msg())
@@ -355,48 +360,76 @@ class WebApp:
         m = re.search(r"\((-?[\d.]+) deg\)", line)
         return float(m.group(1)) if m else 0.0
 
+    WINDOW = 56  # bytes of sent but unanswered lines: under the board's 64-byte receive buffer
+
     async def _play(self):
+        """Play the loaded pattern through the board's motion planner: a preset
+        as one `gen` command (the board generates the same points genpts drew),
+        anything else streamed as `pt` lines under character-counting flow
+        control. The board picks the copy of the first point nearest the arm's
+        angle, plans the speeds and reports progress."""
         o = self.opts
         rmax = float(o.get("rmax", 100))
-        sign = -1.0 if o.get("mirror") else 1.0
-        rot = float(o.get("rotate", 0))
         start = max(0, min(int(o.get("start", 0)), len(self.points) - 1))
+        settings = f"rmax={rmax:g} rot={float(o.get('rotate', 0)):g} mirror={1 if o.get('mirror') else 0}"
+        if float(o.get("speed") or 0) > 0:
+            settings += f" speed={float(o['speed']):g}"
+        if o.get("dry"):
+            settings += " dry=1"
 
         self.replies = asyncio.Queue()
         self.playing, self.paused, self.stop_req, self.error = True, False, False, None
         self.started, self.t_first, self.index = time.monotonic(), None, start
         self._state(force=True)
         try:
-            degs = [sign * math.degrees(t) + rot for t, _ in self.points]
-            # Shift by whole turns so the first point is the nearest copy of
-            # itself to where the arm is now, not many turns away.
-            cur = await self._current_degrees()
-            offset = round((cur - degs[start]) / 360.0) * 360.0
-            clipped = 0
-            self.log(f"[web] playing {self.name} from point {start + 1} of {len(self.points)}, "
-                     f"max radius {rmax:g} mm{', mirrored' if sign < 0 else ''}")
-            for i in range(start, len(self.points)):
-                while self.paused and not self.stop_req:
-                    await asyncio.sleep(0.1)
-                if self.stop_req:
+            on_board = self.preset is not None and start == 0
+            if on_board:
+                key, args = self.preset
+                self.board.send(f"gen {key} {' '.join(args)} {settings}")
+            else:
+                self.board.send(f"job {settings}")
+            line = await self._reply(lambda l: l.startswith(("job: started", "? ")), timeout=3)
+            if not line.startswith("job: started"):
+                raise RuntimeError(line)
+            self.log(f"[web] playing {self.name} from point {start + 1} of {len(self.points)} "
+                     f"({'generated on the board' if on_board else 'streamed'}), {settings}")
+
+            inflight = collections.deque()  # byte lengths of unanswered pt lines
+            i = start
+            sent_end = on_board
+            while True:
+                while not on_board and i < len(self.points) and not self.stop_req and \
+                        sum(inflight) + 24 <= self.WINDOW:
+                    th, rho = self.points[i]
+                    msg = f"pt {th:.5f} {rho:.5f}"
+                    self.board.send(msg)
+                    inflight.append(len(msg) + 1)
+                    i += 1
+                if not on_board and not sent_end and i >= len(self.points) and not inflight:
+                    self.board.send("end")
+                    sent_end = True
+                line = await self._reply(lambda l: True)
+                if line == "ok":
+                    if inflight:
+                        inflight.popleft()
+                elif line.startswith("job: point"):
+                    m = re.match(r"job: point (\d+)", line)
+                    if m:
+                        self.index = start + int(m.group(1))
+                        if self.t_first is None:
+                            self.t_first, self.i_first = time.monotonic(), self.index
+                        self._state()
+                elif line.startswith("job: error"):
+                    self.error = line[len("job: error "):]
+                elif line.startswith(("job: done", "job: ended")):
+                    if line.startswith("job: done"):
+                        self.index = len(self.points)
                     break
-                rho = self.points[i][1]
-                if rho < 0 or rho > 1:
-                    clipped += 1
-                    rho = min(max(rho, 0.0), 1.0)
-                self.board.send(f"P {degs[i] + offset:.3f} {rho * rmax:.2f}")
-                line = await self._reply(lambda l: l.startswith(("done", "? ")) or "stopped" in l)
-                if not line.startswith("done"):
-                    self.error = f"point {i + 1}: {line}"
-                    break
-                self.index = i + 1
-                if self.t_first is None:
-                    self.t_first, self.i_first = time.monotonic(), self.index
-                self._state()
+                elif line.startswith("? ") and not self.error:
+                    self.error = line
+                    self.board.send("stop")
             if self.stop_req and not self.error:
                 self.error = f"stopped at point {self.index} of {len(self.points)}"
-            if clipped:
-                self.log(f"[web] {clipped} points had rho outside 0..1 and were clipped")
         except Exception as e:
             self.error = f"player error: {e}"
         finally:
