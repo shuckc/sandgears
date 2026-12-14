@@ -22,6 +22,27 @@ about 6 minutes point by point before. Differences from the plan below:
   rho_home = 1.2 mm. Jobs default to full size at the rlimit radius, and the
   generators default to size 1.0.
 
+## Homing: radius and arm angle from one switch
+
+Measured on the table (slow 3 mm/s radial approaches at 16 arm angles): the
+switch trips at a radius that varies once per arm turn, from 57 to 219 steps
+inside the homing point, fitting a + b cos(theta) + c sin(theta) with
+amplitude 79 steps (1.6 mm) and 16 steps rms scatter; it releases 73 to 143
+steps further out. Where the arm's ramp sits over the switch lever the disk
+is pushed straight down and trips early; elsewhere it tilts to its limit
+first and trips later. A fast approach trips about 40 steps deeper, but the
+release (which homing zeroes on) does not move.
+
+So a plain `home X` gives a zero that depends on the arm's (unhomed) angle by
+up to about 3 mm. `home all` (calib.ino) homes X, then probes the trip and
+release at 8 arm angles and fits the curve: arm angle 0 becomes the
+earliest-trip direction and R = 0 the mean release radius. It takes about
+53 s; repeated from the same arm position the earliest-trip angle agreed to
+about 1 degree and the mean release to 4 steps, and from two different
+starting positions `P 0 0` returned the magnet to the same spot. The pattern
+centre is `rcentre 161` steps outside the mean release, where the magnet sits
+over the spindle.
+
 Today every pattern point is one firmware move that starts and ends at rest,
 and the host waits for `done:` before sending the next. The default Farris
 curve at 100 mm radius is 2136 points about 35 motor steps apart, so the ball

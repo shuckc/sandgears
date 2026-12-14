@@ -75,6 +75,24 @@ the bearing's 100 mm OD plus a 3 mm wall; an assert in `config.scad` reports the
 
 Current: module 1.5, 20/90 teeth, 34.6/155.9 mm PCD (BOSL2 helical gears are sized by normal module, so PCD = mod x teeth / cos 30 deg), 4.5:1, `r1` = 95.6 mm.
 
+## Controller firmware and tools
+
+The motors are driven by an Anet V1.0-style 3D-printer board (ATmega1284P) running `firmware/stepper-test`,
+with a lookahead motion planner and on-board pattern generators; the design is in
+[firmware/MOTION-PLAN.md](firmware/MOTION-PLAN.md).
+
+```
+arduino-cli compile --libraries firmware/libraries -b MightyCore:avr:1284:variant=modelP,clock=16MHz_external,BOD=4v3,bootloader=uart0,pinout=sanguino,eeprom=keep,baudrate=default firmware/stepper-test
+arduino-cli upload  ... -p /dev/ttyUSB0          # over USB, through the urboot bootloader
+make -C firmware/tools genpts                      # the pattern generators on the PC (previews)
+python3 firmware/tools/sgterm.py --web             # serial terminal + web pattern player on :8080
+```
+
+`sgterm` needs pyserial, and `--web` needs aiohttp (`firmware/tools/requirements.txt`). After power-up, run
+`home all` (or the web page's Home all) before playing patterns: it zeroes the radius and the arm angle from
+the homing switch. `firmware/esp32c3-avrisp` turns an ESP32-C3 into the ISP programmer used to put the
+bootloader on the board.
+
 ## Licence
 
 The hardware design is open hardware under the **CERN Open Hardware Licence v2, Permissive**
