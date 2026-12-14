@@ -873,6 +873,10 @@ static void runCommand(char *line) {
   copy[sizeof(copy) - 1] = '\0';
   char *cmd = strtok(line, " \t");
   if (!cmd) return;
+  // anything but the click stream's own traffic closes a resting click job first
+  if (strcasecmp(cmd, "pt") && strcmp(cmd, "?") && strcasecmp(cmd, "status") && strcasecmp(cmd, "end") &&
+      strcasecmp(cmd, "help"))
+    motionReleaseIdleClick();
   // the rest of the line after the command word, untokenised (from the copy)
   char *rest = copy + (cmd - line) + strlen(cmd);
   char *a1 = strtok(nullptr, " \t");

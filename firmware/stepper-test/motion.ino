@@ -613,6 +613,16 @@ void motionService() {
   }
 }
 
+// A click job resting at its last point with nothing queued is only waiting
+// for more clicks: let any other command close it (as "end" would) rather than
+// be refused as busy. Pattern streams are never closed this way.
+bool motionReleaseIdleClick() {
+  if (jobKind != JOB_STREAM || !jobClick || jobEnd || holdReq) return false;
+  if (pbCount || segK < segN || bbCount || prepHas || !sbEmpty() || stRunning) return false;
+  jobFinish(F("job: done "));
+  return true;
+}
+
 // Immediate abort ("!", stopAll): no ramp; positions stay exactly as stepped.
 void motionAbort() {
   if (!motionBusy()) return;
