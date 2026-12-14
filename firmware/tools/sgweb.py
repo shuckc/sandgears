@@ -108,13 +108,15 @@ class WebApp:
         for p in spec["params"]:
             v = float(values.get(p["key"], p["default"]))
             args.append(f"{p['key']}={v:g}")
+        # for the board's gen command, only parameters that differ from their defaults
+        changed = [a for a, p in zip(args, spec["params"]) if float(a.split("=", 1)[1]) != float(p["default"])]
         proc = await asyncio.create_subprocess_exec(str(GENPTS), key, *args, stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.PIPE)
         out, err = await proc.communicate()
         if proc.returncode != 0:
             raise RuntimeError(f"genpts {key}: {err.decode().strip()}")
         points, _ = parse_thr(out.decode())
-        return points, f"{spec['name']} ({', '.join(args)})", args
+        return points, f"{spec['name']} ({', '.join(args)})", changed
 
     # ---- plumbing ----
 
@@ -483,7 +485,12 @@ class WebApp:
         o = self.opts
         rmax = float(o.get("rmax", 100))
         start = max(0, min(int(o.get("start", 0)), len(self.points) - 1))
-        settings = f"rmax={rmax:g} rot={float(o.get('rotate', 0)):g} mirror={1 if o.get('mirror') else 0}"
+        # only what differs from the board's defaults: lines stay short
+        settings = f"rmax={rmax:g}"
+        if float(o.get("rotate", 0)):
+            settings += f" rot={float(o['rotate']):g}"
+        if o.get("mirror"):
+            settings += " mirror=1"
         if float(o.get("speed") or 0) > 0:
             settings += f" speed={float(o['speed']):g}"
         if o.get("dry"):

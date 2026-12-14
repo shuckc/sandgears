@@ -868,7 +868,7 @@ static void cmdCouple(char *tok) {
 }
 
 static void runCommand(char *line) {
-  char copy[96];
+  char copy[160];
   strncpy(copy, line, sizeof(copy) - 1);
   copy[sizeof(copy) - 1] = '\0';
   char *cmd = strtok(line, " \t");
@@ -1079,7 +1079,7 @@ static void runCommand(char *line) {
 
 // ---- Setup / loop ----
 
-static char lineBuf[96];
+static char lineBuf[160];  // gen lines with several parameters are long
 static uint8_t lineLen = 0;
 static bool lineOverflow = false;
 
