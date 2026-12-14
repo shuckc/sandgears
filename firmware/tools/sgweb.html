@@ -63,6 +63,10 @@
   #params label.row { grid-template-columns: 1fr 90px; }
   .warn { color: var(--bad); }
   canvas { cursor: crosshair; }
+  .clickbar { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; }
+  .clickbar[hidden] { display: none; }
+  .clickbar span { flex: 1; color: var(--accent); font-weight: 600; }
+  .clickbar button { padding: 4px 10px; font-size: 13px; }
   .readout { font-family: var(--mono); font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 8px 0 0; }
   .or { color: var(--muted); font-size: 13px; margin: 12px 0 8px; }
   .axes { display: grid; grid-template-columns: 22px 1fr auto auto auto auto auto; gap: 6px 6px; align-items: center; margin-top: 10px; }
@@ -79,7 +83,11 @@
   <div class="stage drop" id="drop">
     <canvas id="cv" width="900" height="900" aria-label="Pattern preview"></canvas>
     <p class="readout" id="readout"></p>
-    <p class="hint">Click the table to move the magnet there (the blue ring is where it is now). Angles are
+    <div class="clickbar" id="clickbar" hidden><span id="clicktext"></span>
+      <button id="clickEnd" title="finish the queued points, then leave click mode">End clicks</button>
+      <button id="clickClear" title="stop and drop the queued points">Clear</button></div>
+    <p class="hint">Click the table to move the magnet there; click again to queue more points (numbered, with the
+      path the magnet will take; they disappear as it reaches them). The blue ring is where it is now. Angles are
       table angles: 0 points right, anticlockwise positive; the pattern is drawn after the mirror and rotate
       settings. Drop a .thr file here or use Load.</p>
   </div>
@@ -138,7 +146,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let ws, pattern = null, state = {index: 0, total: 0, playing: false}, pos = null, presetList = [], drivers = null, motorsPending = false;
+let ws, pattern = null, state = {index: 0, total: 0, playing: false}, pos = null, presetList = [], drivers = null, motorsPending = false, clickq = {active: false, points: []};
 const cv = $("cv"), ctx = cv.getContext("2d");
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -156,6 +164,8 @@ function connect() {
     else if (m.type === "pos") { pos = m; draw(); }
     else if (m.type === "axes") showAxes(m.axes);
     else if (m.type === "limits") setDefaultRmax(m.rmax);
+    else if (m.type === "clickq") { clickq = m; showClick(); draw(); }
+    else if (m.type === "clickreject") { $("readout").textContent = `not queued: ${m.reason}`; }
     else if (m.type === "drivers") { drivers = m.on; motorsPending = false; showMotors(); }
   };
 }
@@ -228,7 +238,43 @@ function draw() {
   drawPos();
 }
 
+// Queued clicks: the path from the magnet through each, drawn the way the
+// table moves (straight in angle and radius between points), and numbered.
+function drawClicks() {
+  if (!clickq.active || !clickq.points.length) return;
+  const w = cv.width, c = w / 2, R = w / 2 - 14, rmax = +$("rmax").value || 100;
+  const at = (t, r) => [c + Math.min(Math.max(r, 0), 1.05) * R * Math.cos(t), c - Math.min(Math.max(r, 0), 1.05) * R * Math.sin(t)];
+  let t0 = pos ? pos.deg * Math.PI / 180 : clickq.points[0][0], r0 = pos ? Math.max(pos.mm, 0) / rmax : clickq.points[0][1];
+  // the board unwraps angles from its own position; draw from the nearest copy
+  ctx.strokeStyle = css("--accent"); ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath();
+  let [x, y] = at(t0, r0); ctx.moveTo(x, y);
+  let tPrev = t0, rPrev = r0;
+  for (const [tq, rq] of clickq.points) {
+    const t1 = tPrev + (((tq - tPrev) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+    const n = Math.max(1, Math.ceil(Math.abs(t1 - tPrev) / 0.02));
+    for (let k = 1; k <= n; k++) { [x, y] = at(tPrev + (t1 - tPrev) * k / n, rPrev + (rq - rPrev) * k / n); ctx.lineTo(x, y); }
+    tPrev = t1; rPrev = rq;
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = "600 20px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  clickq.points.forEach(([tq, rq], i) => {
+    const [px, py] = at(tq, rq);
+    ctx.fillStyle = css("--accent"); ctx.beginPath(); ctx.arc(px, py, 13, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = css("--panel"); ctx.fillText(String(i + 1), px, py + 1);
+  });
+}
+function showClick() {
+  $("clickbar").hidden = !clickq.active;
+  const n = clickq.points.length;
+  $("clicktext").textContent = clickq.ending ? `click mode: finishing ${n} queued` :
+    `click mode: ${n} point${n === 1 ? "" : "s"} queued`;
+  $("clickEnd").disabled = clickq.ending;
+}
+$("clickEnd").onclick = () => send({cmd: "clickend"});
+$("clickClear").onclick = () => send({cmd: "clickclear"});
+
 function drawPos() {
+  drawClicks();
   if (!pos) return;
   const w = cv.width, c = w / 2, R = w / 2 - 14, rmax = +$("rmax").value || 100;
   const r = Math.min(Math.max(pos.mm, 0) / rmax, 1.05) * R, a = pos.deg * Math.PI / 180;
@@ -307,7 +353,8 @@ cv.onclick = ev => {
   const {deg, rho} = tablePoint(ev);
   if (rho > 1.03) return;
   if (state.playing) { $("readout").textContent = "a pattern is playing: stop it to move by hand"; return; }
-  send({cmd: "goto", deg, rho: Math.min(rho, 1), rmax: +$("rmax").value || 100});
+  send({cmd: "goto", deg, rho: Math.min(rho, 1), rmax: +$("rmax").value || 100, speed: +$("speed").value || 0,
+        dry: $("dry").checked});
 };
 // Max radius defaults to the board's rlimit radius until someone types their own.
 let rmaxTouched = false;

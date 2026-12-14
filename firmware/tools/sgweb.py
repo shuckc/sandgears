@@ -74,7 +74,8 @@ class WebApp:
         self.opts = {}
         self.pos = None                     # last known (degrees, rho mm) from the board
         self.last_pos = 0.0
-        self.moving = False                 # a click-to-move is under way
+        self.click = None                   # click mode: an open click=1 job (see _click)
+        self.click_lock = asyncio.Lock()
         self.axes = {}                      # raw motor positions, X/Y/Z/E -> steps
         self.drivers = None                 # motor drivers on/off as the board last reported
         self.rmax_default = None            # mm: the board's rlimit radius, the default max radius
@@ -141,7 +142,8 @@ class WebApp:
     def quiet(self, line):
         """True for board lines the terminal should not echo: the per-point
         chatter while a pattern plays (the web page shows progress instead)."""
-        return self.playing and (line == "ok" or line.startswith(("job: point", "done", "(coupling off")))
+        busy = self.playing or self.click is not None
+        return busy and (line == "ok" or line.startswith(("job: point", "done", "(coupling off")))
 
     def _on_line(self, line):  # reader thread
         if self.loop:
@@ -152,7 +154,9 @@ class WebApp:
             self.replies.put_nowait(line)
         self._track_position(line)
         self._track_axes(line)
-        if self.playing and (line == "ok" or line.startswith("job: point")):
+        if self.click is not None and not self.playing:
+            self._click_line(line)
+        if (self.playing or self.click is not None) and (line == "ok" or line.startswith("job: point")):
             return  # too chatty for the page's console too; progress covers it
         self.lines.append(line)
         self._broadcast({"type": "line", "text": line})
@@ -243,6 +247,10 @@ class WebApp:
             await ws.send_str(json.dumps({"type": "drivers", "on": self.drivers}))
         if self.rmax_default is not None:
             await ws.send_str(json.dumps({"type": "limits", "rmax": self.rmax_default}))
+        if self.click is not None:
+            c = self.click
+            await ws.send_str(json.dumps({"type": "clickq", "active": True, "ending": c["ending"],
+                                          "points": [[t, r] for _, t, r in c["queued"]]}))
         if self.pos:
             await ws.send_str(json.dumps({"type": "pos", "deg": self.pos[0], "mm": self.pos[1]}))
         if self.pos is None or self.drivers is None or self.rmax_default is None:
@@ -282,7 +290,12 @@ class WebApp:
             self._set_pattern(name, points, "", quiet=True)
             self.preset = (key, args)  # played on the board with gen
         elif cmd == "goto":
-            await self._goto(float(m.get("deg", 0)), float(m.get("rho", 0)), float(m.get("rmax", 100)))
+            await self._click(float(m.get("deg", 0)), float(m.get("rho", 0)), float(m.get("rmax", 100)),
+                              float(m.get("speed") or 0), bool(m.get("dry")))
+        elif cmd == "clickend":
+            asyncio.ensure_future(self._click_end())
+        elif cmd == "clickclear":
+            asyncio.ensure_future(self._click_end(clear=True))
         elif cmd == "play":
             if self.playing:
                 return
@@ -331,25 +344,91 @@ class WebApp:
         self._broadcast(self._pattern_msg())
         self._state(force=True)
 
-    async def _goto(self, deg, rho, rmax):
-        """Click-to-move: send the magnet to a point on the table. deg is the
-        table angle clicked; use whichever whole-turn copy of it is nearest
-        the arm's current angle, so it never winds round needlessly."""
+    # ---- click mode: clicked points queued on the board ----
+    #
+    # The first click opens a streamed job with click=1; each click is a "pt".
+    # The board answers "ok" (queued) or "? queue full" (refused: not drawn).
+    # The newest point is always planned to end at rest, so the magnet waits
+    # at the last click; "job: point N" (moving towards point N) and
+    # "job: idle at point N" retire the points already reached. "end" (End
+    # clicks, or Play) finishes the job once the queue drains; "stop" (Clear)
+    # stops and empties it.
+
+    def _click_broadcast(self):
+        c = self.click
+        self._broadcast({"type": "clickq", "active": c is not None, "ending": bool(c and c["ending"]),
+                         "points": [[t, r] for _, t, r in c["queued"]] if c else []})
+
+    async def _click(self, deg, rho, rmax, speed, dry=False):
         if self.playing:
             raise RuntimeError("a pattern is playing; stop it first")
-        if self.moving:
-            raise RuntimeError("still moving to the last click")
-        rho = min(max(rho, 0.0), 1.0)
-        self.moving = True
-        self.replies = asyncio.Queue()
-        try:
-            cur = await self._current_degrees()
-            target = deg + round((cur - deg) / 360.0) * 360.0
-            self.board.send(f"P {target:.3f} {rho * rmax:.2f}")
-            await self._reply(lambda l: l.startswith(("done", "? ")) or "stopped" in l, timeout=600)
-        finally:
-            self.replies = None
-            self.moving = False
+        async with self.click_lock:
+            rho = min(max(rho, 0.0), 1.0)
+            if self.click is None:
+                settings = f"rmax={rmax:g} click=1" + (f" speed={speed:g}" if speed > 0 else "") + (" dry=1" if dry else "")
+                self.replies = asyncio.Queue()
+                try:
+                    start_deg = await self._current_degrees()
+                    self.board.send(f"job {settings}")
+                    line = await self._reply(lambda l: l.startswith(("job: started", "? ")), timeout=3)
+                finally:
+                    self.replies = None
+                if not line.startswith("job: started"):
+                    raise RuntimeError(line)
+                self.click = {"pending": collections.deque(), "queued": [], "accepted": 0,
+                              "last": math.radians(start_deg), "ending": False, "ended": asyncio.Event()}
+                self.log(f"[web] click mode: {settings}")
+            c = self.click
+            if c["ending"]:
+                raise RuntimeError("click mode is finishing; wait for it to end")
+            # the copy of the clicked angle nearest the previous point, so the arm
+            # never winds round needlessly
+            a = math.radians(deg)
+            d = (a - c["last"] + math.pi) % (2 * math.pi) - math.pi
+            theta = c["last"] + d
+            c["pending"].append((theta, rho, c["last"]))
+            c["last"] = theta
+            self.board.send(f"pt {theta:.5f} {rho:.5f}")
+
+    def _click_line(self, line):
+        """Board lines while click mode is open (event loop)."""
+        c = self.click
+        if line == "ok" and c["pending"]:
+            theta, rho, _ = c["pending"].popleft()
+            c["accepted"] += 1
+            c["queued"].append((c["accepted"], theta, rho))
+            self._click_broadcast()
+        elif line.startswith("? ") and c["pending"]:
+            _, _, prev = c["pending"].popleft()
+            c["last"] = prev if not c["pending"] else c["last"]
+            self._broadcast({"type": "clickreject", "reason": line[2:]})
+        elif line.startswith(("job: point", "job: idle at point")):
+            m = re.search(r"point (\d+)", line)
+            if m:
+                n = int(m.group(1))
+                reached = n if line.startswith("job: idle") else n - 1
+                before = len(c["queued"])
+                c["queued"] = [q for q in c["queued"] if q[0] > reached]
+                if len(c["queued"]) != before:
+                    self._click_broadcast()
+        elif line.startswith(("job: done", "job: ended", "job: aborted", "job: error")):
+            if line.startswith(("job: done", "job: ended")):
+                self.click = None
+                c["ended"].set()
+                self.log("[web] click mode ended")
+                self._click_broadcast()
+
+    async def _click_end(self, clear=False):
+        c = self.click
+        if c is None:
+            return
+        if clear:
+            self.board.send("stop")
+        elif not c["ending"]:
+            self.board.send("end")
+        c["ending"] = True
+        self._click_broadcast()
+        await c["ended"].wait()
 
     # ---- player ----
 
@@ -388,6 +467,9 @@ class WebApp:
         if o.get("dry"):
             settings += " dry=1"
 
+        if self.click is not None:  # finish the clicked points first
+            self.log("[web] finishing click mode before playing")
+            await self._click_end()
         self.replies = asyncio.Queue()
         self.playing, self.paused, self.stop_req, self.error = True, False, False, None
         self.started, self.t_first, self.index = time.monotonic(), None, start
