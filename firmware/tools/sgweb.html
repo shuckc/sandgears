@@ -103,8 +103,8 @@
       <label class="row">Ball speed (mm/s) <input type="number" id="speed" value="25" min="1" max="500" step="1"></label>
       <label class="check"><input type="checkbox" id="mirror"> Mirror (reverse theta)</label>
       <label class="check"><input type="checkbox" id="dry"> Dry run (motors off; positions restored after)</label>
-      <p class="hint">rho 1 is drawn at the max radius. Home X first so the radius is true; the firmware's rlimit
-        still applies.</p>
+      <p class="hint">rho 1 is drawn at the max radius, which starts at the board's rlimit radius. Home X first so
+        the radius is true.</p>
       <div class="buttons" style="margin-top:12px">
         <button class="primary" id="play">Play</button>
         <button id="pause">Pause</button>
@@ -153,6 +153,7 @@ function connect() {
     else if (m.type === "presets") buildPresets(m.presets);
     else if (m.type === "pos") { pos = m; draw(); }
     else if (m.type === "axes") showAxes(m.axes);
+    else if (m.type === "limits") setDefaultRmax(m.rmax);
     else if (m.type === "drivers") { drivers = m.on; motorsPending = false; showMotors(); }
   };
 }
@@ -306,7 +307,14 @@ cv.onclick = ev => {
   if (state.playing) { $("readout").textContent = "a pattern is playing: stop it to move by hand"; return; }
   send({cmd: "goto", deg, rho: Math.min(rho, 1), rmax: +$("rmax").value || 100});
 };
-$("rmax").oninput = draw;
+// Max radius defaults to the board's rlimit radius until someone types their own.
+let rmaxTouched = false;
+function setDefaultRmax(mm) {
+  if (rmaxTouched) return;
+  $("rmax").value = mm.toFixed(1);
+  draw();
+}
+$("rmax").oninput = () => { rmaxTouched = true; draw(); };
 
 // Machine panel: jog, home and zero the raw axes.
 const machine = line => send({cmd: "machine", line});

@@ -77,6 +77,7 @@ class WebApp:
         self.moving = False                 # a click-to-move is under way
         self.axes = {}                      # raw motor positions, X/Y/Z/E -> steps
         self.drivers = None                 # motor drivers on/off as the board last reported
+        self.rmax_default = None            # mm: the board's rlimit radius, the default max radius
         board.add_listener(self._on_line)
         self.catalogue = self._load_generators()
 
@@ -163,6 +164,7 @@ class WebApp:
     AXIS_HOMED_RE = re.compile(r"^([XYZE]) homed:")                    # ... position set to 0
     MACHINE_RE = re.compile(r"^(home [XYZE]|zero [XYZE]|[XYZE] -?\d+|[XYZE]=0|on|off|stop|\?)$")
     DRIVERS_RE = re.compile(r"^drivers (on|off)\b")                   # change reports and the status line
+    RLIMIT_RE = re.compile(r"rlimit -?\d+ \(rho (-?[\d.]+) mm\)")      # in the status line
 
     def _track_axes(self, line):
         """Raw motor positions for the Machine panel, from what the board prints."""
@@ -175,6 +177,13 @@ class WebApp:
         if m:
             self.axes[m.group(1)] = 0
             changed = True
+        r = self.RLIMIT_RE.search(line)
+        if r:
+            # just inside the limit: the board prints it rounded to 0.1 mm
+            mm = math.floor(float(r.group(1)) * 10) / 10 - 0.1
+            if mm != self.rmax_default:
+                self.rmax_default = mm
+                self._broadcast({"type": "limits", "rmax": mm})
         d = self.DRIVERS_RE.match(line)
         if d:
             self.drivers = d.group(1) == "on"
@@ -232,9 +241,11 @@ class WebApp:
             await ws.send_str(json.dumps({"type": "axes", "axes": self.axes}))
         if self.drivers is not None:
             await ws.send_str(json.dumps({"type": "drivers", "on": self.drivers}))
+        if self.rmax_default is not None:
+            await ws.send_str(json.dumps({"type": "limits", "rmax": self.rmax_default}))
         if self.pos:
             await ws.send_str(json.dumps({"type": "pos", "deg": self.pos[0], "mm": self.pos[1]}))
-        if self.pos is None or self.drivers is None:
+        if self.pos is None or self.drivers is None or self.rmax_default is None:
             self.board.send("?")  # learn where the magnet is and whether the motors are on
         if self.points:
             await ws.send_str(json.dumps(self._pattern_msg()))
