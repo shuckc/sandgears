@@ -734,8 +734,12 @@ void cmdGen(char *rest) {
 }
 
 // A single coordinated polar move to absolute (deg, mm): the planner's P / T / R.
-bool motionMove(float deg, float mm) {
+bool motionMove(float deg, float mm) { return motionMoveAt(deg, mm, 0); }
+
+// ... at a given ball speed (mm/s; 0: the bspeed setting)
+bool motionMoveAt(float deg, float mm, float speed) {
   jobDefaults();
+  jobSpeed = speed;
   if (!jobBegin(JOB_MOVE)) return false;
   pbPush(deg, mm);
   jobEnd = true;

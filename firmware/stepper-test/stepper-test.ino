@@ -15,6 +15,11 @@
 //                               phase gives up after hlimit steps. Homing is
 //                               always -: use "invert" if - is the wrong way.
 //   home E any                  ...using ANY switch (or name one: X/Y/Z)
+//   home all                    home X, then probe the switch's trip radius at
+//                               8 arm angles (calib.ino): arm angle 0 becomes
+//                               the earliest-trip direction and R 0 the mean
+//                               release radius, whatever the arm's angle was;
+//                               ends at the pattern centre
 //   hlimit X 8000 | hlimit all N  homing step limit (default 8000); "hlimit" lists
 //   zero X | zero all           current position becomes 0 (target too)
 //   speed X 1600 | speed all N  max speed, steps/s
@@ -147,6 +152,7 @@ long rLimit = RLIMIT_OFF;  // max R (rack steps); set from defaults / EEPROM at 
 // the homing point, so rlimit is unaffected.
 const long DEFAULT_RCENTRE = 100;
 long rCentre = DEFAULT_RCENTRE;
+int8_t homeOutcomeX = 0;  // last X homing: 1 homed, -1 failed (for home all)
 
 static void printPolar();
 static void printRLimit();
@@ -252,7 +258,7 @@ static void printStatus() {
 }
 
 static void printHelp() {
-  Serial.println(F("X 200 | X-200 | X=500 | home X [X|Y|Z|any] | hlimit X|all N | zero X|all"));
+  Serial.println(F("X 200 | X-200 | X=500 | home X [X|Y|Z|any] | home all | hlimit X|all N | zero X|all"));
   Serial.println(F("speed X|all N | accel X|all N | hspeed N"));
   Serial.println(F("invert X|all (motor direction) | homeinvert X|Y|Z (NC <-> NO switch)"));
   Serial.println(F("polar: T 900 | R-200 | T=14400 R=0 | P <deg> <mm> | couple +|-|off | zero T|R")); Serial.println(F("rlimit <steps> | <mm>mm | off (max R) | rcentre <steps> (pattern centre outside the homing point)"));
@@ -270,6 +276,7 @@ static float startSpeed(const Axis &a) {
 }
 
 static void stopAll(const __FlashStringHelper *why) {
+  calCancel();
   motionAbort();
   for (Axis &a : axes) {
     if (a.busy || a.homing) {
@@ -322,7 +329,10 @@ static void serviceHoming(Axis &a, unsigned long now) {
     if (a.homeHits >= 2) {
       endHoming(a);
       a.pos = a.target = 0;
-      if (&a == &axes[0]) homedX();   // X is the radius: R = 0 here, the homing point
+      if (&a == &axes[0]) {
+        homedX();   // X is the radius: R = 0 here, the homing point
+        homeOutcomeX = 1;
+      }
       Serial.print(a.name);
       Serial.print(F(" homed: switch "));
       Serial.print(SWITCH_NAMES[a.homeHit]);
@@ -334,6 +344,7 @@ static void serviceHoming(Axis &a, unsigned long now) {
   }
   if (a.homeLeft <= 0) {
     endHoming(a);
+    if (&a == &axes[0]) homeOutcomeX = -1;
     Serial.print(a.name);
     Serial.print(a.homePhase == 0 ? F(" homing FAILED: no switch within ")
                                   : F(" homing FAILED: switch did not close again within "));
@@ -885,6 +896,7 @@ static void runCommand(char *line) {
   } else if (!strcasecmp(cmd, "help")) {
     printHelp();
   } else if (!strcasecmp(cmd, "stop")) {
+    calCancel();
     if (motionStop()) Serial.println(F("job: stopping"));  // planned: decelerate along the path
     else stopAll(F("stopped"));
   } else if (!strcasecmp(cmd, "on")) {
@@ -894,6 +906,8 @@ static void runCommand(char *line) {
     stopAll(F("stopped"));
     if (!driversOn) Serial.println(F("drivers off"));
     else setDrivers(false);
+  } else if (!strcasecmp(cmd, "home") && a1 && !strcasecmp(a1, "all")) {
+    calStart();
   } else if (!strcasecmp(cmd, "home")) {
     char *a2 = strtok(nullptr, " \t");
     cmdHome(a1, a2, strtok(nullptr, " \t"));
@@ -1122,6 +1136,7 @@ void setup() {
 void loop() {
   pollSerial();
   motionService();
+  calService();
   unsigned long now = micros();
   bool planning = motionBusy();
   for (uint8_t i = 0; i < NUM_AXES; i++)
