@@ -19,3 +19,6 @@ firmware/**/*.lst
 # Python virtual environment
 .venv/
 __pycache__/
+
+# host build of the pattern generators (make -C firmware/tools)
+firmware/tools/genpts
