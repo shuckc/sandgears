@@ -162,7 +162,7 @@ class WebApp:
     AXIS_ROW_RE = re.compile(r"^\s+([XYZE])\s+(-?\d+)\s+-?\d+\s")      # status table row
     AXIS_AT_RE = re.compile(r"\b([XYZE]) at (-?\d+)")                  # done: / stopped ... X at 200
     AXIS_HOMED_RE = re.compile(r"^([XYZE]) homed:")                    # ... position set to 0
-    MACHINE_RE = re.compile(r"^(home [XYZE]|zero [XYZE]|[XYZE] -?\d+|[XYZE]=0|on|off|stop|\?)$")
+    MACHINE_RE = re.compile(r"^(home [XYZE]|home all|zero [XYZE]|[XYZE] -?\d+|[XYZE]=0|on|off|stop|\?)$")
     DRIVERS_RE = re.compile(r"^drivers (on|off)\b")                   # change reports and the status line
     RLIMIT_RE = re.compile(r"rlimit -?\d+ \(rho (-?[\d.]+) mm\)")      # in the status line
 

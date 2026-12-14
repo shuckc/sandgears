@@ -121,11 +121,13 @@
       <div class="axes" id="axes"></div>
       <div class="mbuttons">
         <button class="danger" data-m="stop">Stop</button>
+        <button data-m="home all" title="home X, then probe the switch at 8 arm angles: zeroes radius and arm angle (about a minute)">Home all</button>
         <button id="motors" title="motor drivers, as the board last reported">Motors off</button>
         <button data-m="?">Refresh</button>
       </div>
-      <p class="hint">Raw motor steps. Home is always in the − direction (E homes on any switch); jogs on X/Y still
-        obey rlimit. Disabled while a pattern plays, except Stop.</p>
+      <p class="hint">Raw motor steps. Home is always in the − direction (E homes on any switch); Home all also
+        zeroes the arm angle from the switch and ends at the pattern centre. Jogs on X/Y still obey rlimit.
+        Disabled while a pattern plays, except Stop.</p>
     </section>
     <section>
       <h2>Console</h2>
