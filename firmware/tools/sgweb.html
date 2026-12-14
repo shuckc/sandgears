@@ -66,6 +66,7 @@
   .clickbar { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; }
   .clickbar[hidden] { display: none; }
   .clickbar span { flex: 1; color: var(--accent); font-weight: 600; }
+  .clickbar span.idle { color: var(--muted); font-weight: 400; }
   .clickbar button { padding: 4px 10px; font-size: 13px; }
   .readout { font-family: var(--mono); font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 8px 0 0; }
   .or { color: var(--muted); font-size: 13px; margin: 12px 0 8px; }
@@ -83,7 +84,8 @@
   <div class="stage drop" id="drop">
     <canvas id="cv" width="900" height="900" aria-label="Pattern preview"></canvas>
     <p class="readout" id="readout"></p>
-    <div class="clickbar" id="clickbar" hidden><span id="clicktext"></span>
+    <div class="clickbar" id="clickbar"><span id="clicktext"></span>
+      <button id="clickHome" title="queue the pattern centre at arm angle 0 (the nearest copy of 0 degrees)">Goto 0,0</button>
       <button id="clickEnd" title="finish the queued points, then leave click mode">End clicks</button>
       <button id="clickClear" title="stop and drop the queued points">Clear</button></div>
     <p class="hint">Click the table to move the magnet there; click again to queue more points (numbered, with the
@@ -208,6 +210,7 @@ function showState() {
   $("loadBtn").disabled = state.playing;
   document.querySelectorAll("[data-m], .axes button").forEach(b => b.disabled = state.playing && b.dataset.m !== "stop");
   showMotors();
+  showClick();
   if (!state.playing && state.error && /point (\d+)/.test(state.error)) {
     // offer to resume where it stopped
     $("start").value = Math.max(1, state.index || 1);
@@ -264,12 +267,21 @@ function drawClicks() {
   });
 }
 function showClick() {
-  $("clickbar").hidden = !clickq.active;
   const n = clickq.points.length;
-  $("clicktext").textContent = clickq.ending ? `click mode: finishing ${n} queued` :
-    `click mode: ${n} point${n === 1 ? "" : "s"} queued`;
-  $("clickEnd").disabled = clickq.ending;
+  $("clicktext").textContent = !clickq.active ? "click the table to move the magnet" :
+    clickq.ending ? `click mode: finishing ${n} queued` : `click mode: ${n} point${n === 1 ? "" : "s"} queued`;
+  $("clicktext").className = clickq.active ? "" : "idle";
+  $("clickEnd").disabled = !clickq.active || clickq.ending;
+  $("clickClear").disabled = !clickq.active;
+  $("clickHome").disabled = state.playing || clickq.ending;
 }
+// queue a point like a click on the table
+function queuePoint(deg, rho) {
+  if (state.playing) { $("readout").textContent = "a pattern is playing: stop it to move by hand"; return; }
+  send({cmd: "goto", deg, rho, rmax: +$("rmax").value || 100, speed: +$("speed").value || 0,
+        dry: $("dry").checked});
+}
+$("clickHome").onclick = () => queuePoint(0, 0);
 $("clickEnd").onclick = () => send({cmd: "clickend"});
 $("clickClear").onclick = () => send({cmd: "clickclear"});
 
@@ -352,9 +364,7 @@ cv.onmouseleave = () => { $("readout").textContent = ""; };
 cv.onclick = ev => {
   const {deg, rho} = tablePoint(ev);
   if (rho > 1.03) return;
-  if (state.playing) { $("readout").textContent = "a pattern is playing: stop it to move by hand"; return; }
-  send({cmd: "goto", deg, rho: Math.min(rho, 1), rmax: +$("rmax").value || 100, speed: +$("speed").value || 0,
-        dry: $("dry").checked});
+  queuePoint(deg, Math.min(rho, 1));
 };
 // Max radius defaults to the board's rlimit radius until someone types their own.
 let rmaxTouched = false;

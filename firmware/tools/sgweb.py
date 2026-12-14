@@ -371,6 +371,9 @@ class WebApp:
                     start_deg = await self._current_degrees()
                     self.board.send(f"job {settings}")
                     line = await self._reply(lambda l: l.startswith(("job: started", "? ")), timeout=3)
+                    if line.startswith("? motion busy") and await self._close_idle_stream():
+                        self.board.send(f"job {settings}")
+                        line = await self._reply(lambda l: l.startswith(("job: started", "? ")), timeout=3)
                 finally:
                     self.replies = None
                 if not line.startswith("job: started"):
@@ -389,6 +392,25 @@ class WebApp:
             c["pending"].append((theta, rho, c["last"]))
             c["last"] = theta
             self.board.send(f"pt {theta:.5f} {rho:.5f}")
+
+    async def _close_idle_stream(self):
+        """A streamed job left open on the board (say, click mode from a page or
+        server that has since gone), resting with nothing queued: end it so a
+        new one can start. Anything still moving or queued is left alone."""
+        self.board.send("?")
+        try:
+            line = await self._reply(lambda l: l.startswith("planner:"), timeout=2)
+        except asyncio.TimeoutError:
+            return False
+        if not (line.startswith("planner: stream") and " points 0/" in line and " blocks 0/" in line):
+            return False
+        self.board.send("end")
+        try:
+            await self._reply(lambda l: l.startswith(("job: done", "job: ended")), timeout=5)
+        except asyncio.TimeoutError:
+            return False
+        self.log("[web] ended a streamed job left open on the board")
+        return True
 
     def _click_line(self, line):
         """Board lines while click mode is open (event loop)."""
