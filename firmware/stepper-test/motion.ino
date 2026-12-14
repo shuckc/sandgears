@@ -330,6 +330,8 @@ static void prepFill() {
 enum { JOB_NONE, JOB_STREAM, JOB_GEN, JOB_MOVE };
 static uint8_t jobKind = JOB_NONE;
 static bool jobEnd = false, jobFailed = false, jobStopping = false, jobDry = false;
+static bool jobClick = false;      // interactive (click-to-move): refuse points when full
+static bool jobIdleSaid = false;   // "job: idle" reported for the current rest
 static float jobRmax = 100, jobRot = 0, jobSign = 1, jobOffsetDeg = 0, jobSpeed = 0;
 static bool jobFirst = true;
 static uint32_t jobPoints = 0, jobAt = 0, jobStartMs = 0;
@@ -389,6 +391,7 @@ static bool jobBegin(uint8_t kind) {
   jobKind = kind;
   jobEnd = jobFailed = jobStopping = false;
   jobFirst = true;
+  jobIdleSaid = true;  // nothing to report until the first point arrives
   jobPoints = jobAt = 0;
   segK = segN = 0;
   segDeg = machineDeg();
@@ -587,6 +590,19 @@ void motionService() {
     jobFinish(jobKind == JOB_MOVE ? F("done: ") : (jobFailed ? F("job: ended after ") : F("job: done ")));
     return;
   }
+  // an open stream that has caught up and come to rest: say so once, with where it is
+  bool atRest = jobKind == JOB_STREAM && !jobEnd && drained && pbCount == 0 && segK >= segN;
+  if (atRest) {
+    if (!jobIdleSaid) {
+      jobIdleSaid = true;
+      Serial.print(F("job: idle at point "));
+      Serial.print(jobPoints);
+      Serial.print(' ');
+      printPolar();
+      Serial.println();
+    }
+    return;  // no progress lines while waiting
+  }
   if ((jobKind == JOB_STREAM || jobKind == JOB_GEN) && millis() - jobReportMs >= 200) {
     jobReportMs = millis();
     Serial.print(F("job: point "));
@@ -622,6 +638,7 @@ static bool jobSetting(const char *tok) {
   else if (k == 6 && !strncmp(tok, "mirror", 6)) jobSign = v != 0 ? -1 : 1;
   else if (k == 5 && !strncmp(tok, "speed", 5)) jobSpeed = v;
   else if (k == 3 && !strncmp(tok, "dry", 3)) jobDry = v != 0;
+  else if (k == 5 && !strncmp(tok, "click", 5)) jobClick = v != 0;
   else return false;
   return true;
 }
@@ -633,6 +650,7 @@ static void jobDefaults() {
   jobSign = 1;
   jobSpeed = 0;
   jobDry = false;
+  jobClick = false;
 }
 
 // job rmax=<mm> rot=<deg> mirror=0|1 speed=<mm/s> dry=0|1
@@ -640,7 +658,7 @@ void cmdJob(char *rest) {
   jobDefaults();
   for (char *t = strtok(rest, " \t"); t; t = strtok(nullptr, " \t"))
     if (!jobSetting(t)) {
-      err(F("usage: job rmax=<mm> rot=<deg> mirror=0|1 speed=<mm/s> dry=0|1"));
+      err(F("usage: job rmax=<mm> rot=<deg> mirror=0|1 speed=<mm/s> dry=0|1 click=0|1"));
       return;
     }
   if (!jobBegin(JOB_STREAM)) return;
@@ -659,6 +677,11 @@ void cmdPt(char *a, char *b) {
     err(F("usage: pt <theta> <rho>"));
     return;
   }
+  if (jobClick && pbCount >= PB_ADMIT) {  // interactive: say no rather than queue it late
+    Serial.println(F("? queue full"));
+    return;
+  }
+  jobIdleSaid = false;
   if (!pbPush(th, rho)) {
     jobError(F("point buffer overflow: the host sent too far ahead"));
     return;
