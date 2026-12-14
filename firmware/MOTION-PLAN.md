@@ -350,6 +350,7 @@ stop safely if the source runs dry.
 | Command | Effect |
 |---|---|
 | `job rmax=<mm> rot=<deg> mirror=0\|1 speed=<mm/s>` | start a streamed job with this transform; then `pt` lines |
+| `job … click=1` | an interactive job (the web page's click-to-move): a `pt` beyond 64 queued is refused with `? queue full` instead of waiting; the job stays open, resting at the last point, until `end` or `stop` |
 | `pt <theta> <rho>` | add a point (streamed jobs) |
 | `end` | no more points: finish when the buffers drain |
 | `gen <name> [param=value …] [rmax=… rot=… mirror=… speed=…]` | start a job fed by an on-board generator |
@@ -361,6 +362,8 @@ stop safely if the source runs dry.
 Reports (one line each, for the web app and `sgterm`):
 
 - `job: started <source>`, `job: done <points> points <seconds> s`
+- `job: idle at point <N> <position>` once when an open job has caught up
+  and come to rest (no progress lines while it waits)
 - `job: point <index> T=<T> R=<R>` at about 5 Hz, for progress and the
   position marker
 - `job: starved` when the source can't keep up and the planner has come to
