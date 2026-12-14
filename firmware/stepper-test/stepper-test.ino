@@ -49,6 +49,27 @@
 //                               mid-move stops at once. Only meaningful once X is
 //                               homed and couple is set: with couple off, R
 //                               ignores the arm, which still slides the carriage.
+// Patterns, through the lookahead motion planner (motion.ino, see MOTION-PLAN.md):
+//   job rmax=<mm> rot=<deg> mirror=0|1 speed=<mm/s> dry=0|1
+//                               start a streamed pattern; then pt lines
+//   pt <theta> <rho>            a point (radians, cumulative; 0..1); answered ok
+//                               when queued. Keep the unanswered lines under the
+//                               64-byte receive buffer (character counting).
+//   end                         no more points: finish when the queue drains
+//   gen <key> [param=value ...] [rmax=… rot=… mirror=… speed=… dry=…]
+//                               a pattern generated on the board (gen list,
+//                               gen params <key>)
+//   hold | resume               decelerate to rest along the path / continue
+//   stop                        planned stop: hold, then flush the queue
+//   bspeed <mm/s> | baccel <mm/s2> | jerk <steps/s>
+//                               ball speed, ball acceleration, and how much any
+//                               motor's speed may jump at a corner (saved)
+// dry=1 runs with the motor drivers off and restores the positions after.
+// P and T/R moves go through the planner too; raw X/Y moves and homing use
+// the per-axis engine and are refused while the planner is busy.
+//
+// Build: arduino-cli compile --libraries firmware/libraries ... (needs sandgen).
+//
 // Homing X sets R = 0, which is rho = RHO_HOME (1.2 mm). Raw X/Y moves are
 // refused while a polar move runs; Z and E are unaffected.
 //
@@ -119,19 +140,6 @@ int8_t couple = 0;  // 0 off, +1 / -1: sign of the X compensation
 long rBase = 0;     // X offset that makes R = 0 at the homed radius
 const long RLIMIT_OFF = 0x7FFFFFFFL;
 long rLimit = RLIMIT_OFF;  // max R (rack steps); set from defaults / EEPROM at boot
-
-// A coordinated straight-line move of the X and Y motors on one timeline,
-// with one accel/decel ramp: the major axis steps every tick, the other is
-// spread evenly through it (Bresenham), so the coupling is honoured all the
-// way along, not just at the ends.
-struct Line {
-  bool active = false;
-  long n = 0, i = 0;       // ticks in total, ticks done
-  long dx = 0, dy = 0;     // |steps| for X and Y
-  long ex = 0, ey = 0;     // Bresenham accumulators
-  float v = 0, vmax = 0, acc = 0;
-  unsigned long nextUs = 0;
-} ln;
 
 static void printPolar();
 static void printRLimit();
@@ -221,7 +229,7 @@ static void printStatus() {
   Serial.println();
   Serial.print(F("polar: "));
   printPolar();
-  Serial.print(ln.active ? F(", moving") : F(""));
+  Serial.print(motionBusy() ? F(", moving") : F(""));
   Serial.print(F(", coupling "));
   Serial.print(couple > 0 ? F("+") : couple < 0 ? F("-") : F("off"));
   Serial.print(F(", "));
@@ -231,6 +239,7 @@ static void printStatus() {
   Serial.print(driversOn ? F("on") : F("off"));
   Serial.print(F(", homing speed "));
   Serial.println((int)homingSpeed);
+  motionStatus();
 }
 
 static void printHelp() {
@@ -238,6 +247,9 @@ static void printHelp() {
   Serial.println(F("speed X|all N | accel X|all N | hspeed N"));
   Serial.println(F("invert X|all (motor direction) | homeinvert X|Y|Z (NC <-> NO switch)"));
   Serial.println(F("polar: T 900 | R-200 | T=14400 R=0 | P <deg> <mm> | couple +|-|off | zero T|R")); Serial.println(F("rlimit <steps> | <mm>mm | off (max R)"));
+  Serial.println(F("job rmax=<mm> rot=<deg> mirror=0|1 speed=<mm/s> dry=0|1, then pt <theta> <rho> ... end"));
+  Serial.println(F("gen <key> [param=value ...] [rmax= rot= mirror= speed= dry=] | gen list | gen params <key>"));
+  Serial.println(F("hold | resume | bspeed <mm/s> | baccel <mm/s2> | jerk <steps/s>"));
   Serial.println(F("on | off | stop | ! | ? | help | defaults (reset saved settings)"));
 }
 
@@ -248,10 +260,8 @@ static float startSpeed(const Axis &a) {
   return vs < a.vmax ? vs : a.vmax;
 }
 
-static void stopLine();
-
 static void stopAll(const __FlashStringHelper *why) {
-  stopLine();
+  motionAbort();
   for (Axis &a : axes) {
     if (a.busy || a.homing) {
       Serial.print(why);
@@ -439,91 +449,9 @@ static void printPolar() {
   Serial.print(F(" mm)"));
 }
 
-static float lineStartSpeed() {
-  float vs = sqrtf(2.0f * ln.acc);
-  return vs < ln.vmax ? vs : ln.vmax;
-}
-
-static void lineStart(long xt, long yt) {
-  Axis &x = axes[AX_X], &y = axes[AX_Y];
-  long dx = xt - x.pos, dy = yt - y.pos;
-  ln.dx = labs(dx);
-  ln.dy = labs(dy);
-  ln.n = ln.dx > ln.dy ? ln.dx : ln.dy;
-  if (ln.n == 0) {
-    Serial.print(F("done (already there): "));
-    printPolar();
-    Serial.println();
-    return;
-  }
-  if (!driversOn) setDrivers(true);
-  setDir(x, dx >= 0 ? 1 : -1);
-  setDir(y, dy >= 0 ? 1 : -1);
-  ln.i = 0;
-  ln.ex = ln.ey = ln.n / 2;
-  ln.vmax = x.vmax < y.vmax ? x.vmax : y.vmax;
-  ln.acc = x.acc < y.acc ? x.acc : y.acc;
-  ln.v = lineStartSpeed();
-  ln.nextUs = micros();
-  ln.active = true;
-  x.target = xt;
-  y.target = yt;
-  x.busy = y.busy = true;
-  x.v = y.v = 0;
-}
-
-static void lineEnd() {
-  ln.active = false;
-  axes[AX_X].target = axes[AX_X].pos;
-  axes[AX_Y].target = axes[AX_Y].pos;
-  axes[AX_X].busy = axes[AX_Y].busy = false;
-}
-
-static void stopLine() {
-  if (!ln.active) return;
-  lineEnd();
-  Serial.print(F("stopped polar move at "));
-  printPolar();
-  Serial.println();
-}
-
-static void serviceLine(unsigned long now) {
-  if (!ln.active || (long)(now - ln.nextUs) < 0) return;
-  ln.ex += ln.dx;
-  if (ln.ex >= ln.n) {
-    ln.ex -= ln.n;
-    pulse(axes[AX_X]);
-  }
-  ln.ey += ln.dy;
-  if (ln.ey >= ln.n) {
-    ln.ey -= ln.n;
-    pulse(axes[AX_Y]);
-  }
-  long left = ln.n - ++ln.i;
-  if (left <= 0) {
-    lineEnd();
-    Serial.print(F("done: "));
-    printPolar();
-    Serial.println();
-    return;
-  }
-  float vs = lineStartSpeed();
-  float v2 = ln.v * ln.v;
-  float stopTicks = (v2 - vs * vs) / (2.0f * ln.acc);
-  if (left <= stopTicks || ln.v > ln.vmax) {
-    float nv2 = v2 - 2.0f * ln.acc;
-    ln.v = nv2 > vs * vs ? sqrtf(nv2) : vs;
-  } else if (ln.v < ln.vmax) {
-    float nv = sqrtf(v2 + 2.0f * ln.acc);
-    ln.v = nv < ln.vmax ? nv : ln.vmax;
-  }
-  ln.nextUs += (unsigned long)(1e6f / ln.v);
-  if ((long)(now - ln.nextUs) > 100000L) ln.nextUs = now;
-}
-
 static bool polarBusy() {
   const Axis &x = axes[AX_X], &y = axes[AX_Y];
-  return ln.active || x.busy || y.busy || x.homing || y.homing;
+  return motionBusy() || x.busy || y.busy || x.homing || y.homing;
 }
 
 static void homedX() { setRZero(); }
@@ -548,7 +476,7 @@ static long lastR = 0;
 static void stopAll(const __FlashStringHelper *why);
 static void guardRLimit() {
   long r = polarR();
-  bool moving = ln.active || axes[AX_X].busy || axes[AX_Y].busy || axes[AX_X].homing || axes[AX_Y].homing;
+  bool moving = motionBusy() || axes[AX_X].busy || axes[AX_Y].busy || axes[AX_X].homing || axes[AX_Y].homing;
   if (moving && r > rLimit && r > lastR) {
     stopAll(F("rlimit reached, stopped"));
     Serial.print(F("R="));
@@ -573,7 +501,7 @@ static void printRLimit() {
 
 static void polarGo(long t, long r) {
   if (!rAllowed(r)) return;
-  lineStart(r + coupling(t) + rBase, t);
+  motionMove(t / T_STEPS_PER_DEG, RHO_HOME + r / R_STEPS_PER_MM);
   if (couple == 0) Serial.println(F("(coupling off: R is raw X; set it with couple + or couple -)"));
 }
 
@@ -596,10 +524,11 @@ struct Settings {
   uint16_t speed[NUM_AXES];     // max speed, steps/s
   uint16_t accel[NUM_AXES];     // steps/s^2
   uint16_t hspeed;              // homing steps/s
+  float ball[3];                // planner: ball speed mm/s, ball accel mm/s^2, jerk steps/s
   uint8_t check;                // sum of the bytes above
 };
 const uint16_t SETTINGS_MAGIC = 0x5347;  // "SG"
-const uint8_t SETTINGS_VERSION = 3;  // 2: adds rlimit; 3: adds speed, accel, hspeed
+const uint8_t SETTINGS_VERSION = 4;  // 2: rlimit; 3: speed, accel, hspeed; 4: planner
 const int SETTINGS_ADDR = 0;
 
 // (takes bytes, not a Settings&: Arduino's generated prototypes come before the struct)
@@ -626,6 +555,7 @@ static void saveSettings() {
   s.couple = couple;
   s.rlimit = rLimit;
   s.hspeed = (uint16_t)homingSpeed;
+  for (uint8_t i = 0; i < 3; i++) s.ball[i] = motionGetSetting(i);
   s.check = settingsSum(&s);
   EEPROM.put(SETTINGS_ADDR, s);  // only rewrites bytes that changed
   Serial.println(F("(settings saved)"));
@@ -643,14 +573,34 @@ static void applyDefaults() {
   rBase = 0;
   rLimit = lround((RHO_MAX - RHO_HOME) * R_STEPS_PER_MM);
   homingSpeed = DEFAULT_HSPEED;
+  motionSetSetting(0, 25);
+  motionSetSetting(1, 100);
+  motionSetSetting(2, 300);
 }
 
 static void loadSettings() {
   Settings s;
   EEPROM.get(SETTINGS_ADDR, s);
+  // Version 3 is version 4 without the planner values: its checksum byte sits
+  // where ball[] now starts. Keep its settings and add the planner defaults.
+  bool migrated = false;
+  if (s.magic == SETTINGS_MAGIC && s.version == 3) {
+    const uint8_t *raw = (const uint8_t *)&s;
+    uint8_t sum = 0;
+    for (size_t k = 0; k < offsetof(Settings, ball); k++) sum += raw[k];
+    if (raw[offsetof(Settings, ball)] == sum) {
+      s.ball[0] = 25;
+      s.ball[1] = 100;
+      s.ball[2] = 300;
+      s.version = SETTINGS_VERSION;
+      s.check = settingsSum(&s);
+      migrated = true;
+    }
+  }
   bool ok = s.magic == SETTINGS_MAGIC && s.version == SETTINGS_VERSION && s.check == settingsSum(&s);
   // Speeds of 0 would divide by zero in the motion code: treat as corrupt.
   if (ok && (s.hspeed < 1 || s.hspeed > 5000)) ok = false;
+  if (ok && !(s.ball[0] >= 1 && s.ball[0] <= 500 && s.ball[1] >= 1 && s.ball[1] <= 5000 && s.ball[2] >= 0 && s.ball[2] <= 20000)) ok = false;
   for (uint8_t i = 0; ok && i < NUM_AXES; i++)
     if (s.speed[i] < 1 || s.speed[i] > 20000 || s.accel[i] < 1 || s.accel[i] > 20000) ok = false;
   if (!ok) {
@@ -668,7 +618,9 @@ static void loadSettings() {
   couple = s.couple;
   rLimit = s.rlimit;
   homingSpeed = s.hspeed;
+  for (uint8_t i = 0; i < 3; i++) motionSetSetting(i, s.ball[i]);
   Serial.println(F("settings loaded from EEPROM"));
+  if (migrated) saveSettings();  // as version 4, with the planner defaults
 }
 
 // ---- Command parsing ----
@@ -724,7 +676,7 @@ static void cmdHome(char *axisTok, char *switchTok, char *extraTok) {
     return;
   }
   long n = -axes[i].hlimit;
-  if (ln.active && (i == AX_X || i == AX_Y)) {
+  if (motionBusy() && (i == AX_X || i == AX_Y)) {
     err(F("X/Y busy with a polar move; stop first"));
     return;
   }
@@ -780,7 +732,7 @@ static bool cmdMoves(char *tok) {
     if (!parseLong(rest, n)) return err(F("bad step count"));
     Axis &a = axes[i];
     if (a.homing) return err(F("axis is homing; stop first"));
-    if (ln.active && (i == AX_X || i == AX_Y)) return err(F("X/Y busy with a polar move; stop first"));
+    if (motionBusy() && (i == AX_X || i == AX_Y)) return err(F("X/Y busy with the planner; stop first"));
     target[i] = absolute ? n : target[i] + n;
     tok = strtok(nullptr, " \t");
   }
@@ -867,19 +819,36 @@ static void cmdCouple(char *tok) {
 }
 
 static void runCommand(char *line) {
-  char copy[64];
+  char copy[96];
   strncpy(copy, line, sizeof(copy) - 1);
   copy[sizeof(copy) - 1] = '\0';
   char *cmd = strtok(line, " \t");
   if (!cmd) return;
+  // the rest of the line after the command word, untokenised (from the copy)
+  char *rest = copy + (cmd - line) + strlen(cmd);
   char *a1 = strtok(nullptr, " \t");
 
-  if (!strcmp(cmd, "?") || !strcasecmp(cmd, "status")) {
+  if (!strcasecmp(cmd, "pt")) {  // first: the hot path while a pattern streams
+    cmdPt(a1, strtok(nullptr, " \t"));
+  } else if (!strcasecmp(cmd, "job")) {
+    cmdJob(rest);
+  } else if (!strcasecmp(cmd, "end")) {
+    cmdEnd();
+  } else if (!strcasecmp(cmd, "gen")) {
+    cmdGen(rest);
+  } else if (!strcasecmp(cmd, "hold")) {
+    cmdHold();
+  } else if (!strcasecmp(cmd, "resume")) {
+    cmdResume();
+  } else if (cmdMotionSetting(cmd, a1)) {
+    // bspeed / baccel / jerk
+  } else if (!strcmp(cmd, "?") || !strcasecmp(cmd, "status")) {
     printStatus();
   } else if (!strcasecmp(cmd, "help")) {
     printHelp();
   } else if (!strcasecmp(cmd, "stop")) {
-    stopAll(F("stopped"));
+    if (motionStop()) Serial.println(F("job: stopping"));  // planned: decelerate along the path
+    else stopAll(F("stopped"));
   } else if (!strcasecmp(cmd, "on")) {
     if (driversOn) Serial.println(F("drivers on"));  // already on: still acknowledge
     else setDrivers(true);
@@ -909,6 +878,10 @@ static void runCommand(char *line) {
   } else if (!strcasecmp(cmd, "P")) {
     cmdP(a1, strtok(nullptr, " \t"));
   } else if (!strcasecmp(cmd, "zero")) {
+    if (motionBusy()) {
+      err(F("planner busy; stop first"));
+      return;
+    }
     uint8_t mask = axisMask(a1);
     if (mask == (1 << NUM_AXES) - 1) rBase = 0;
     for (uint8_t i = 0; i < NUM_AXES; i++) {
@@ -943,6 +916,8 @@ static void runCommand(char *line) {
       Serial.println(F("ok"));
       saveSettings();
     }
+  } else if (!strcasecmp(cmd, "invert") && motionBusy()) {
+    err(F("planner busy; stop first"));
   } else if (!strcasecmp(cmd, "invert")) {
     uint8_t mask = axisMask(a1);
     for (uint8_t i = 0; i < NUM_AXES; i++)
@@ -1029,7 +1004,7 @@ static void runCommand(char *line) {
 
 // ---- Setup / loop ----
 
-static char lineBuf[64];
+static char lineBuf[96];
 static uint8_t lineLen = 0;
 static bool lineOverflow = false;
 
@@ -1089,10 +1064,11 @@ void setup() {
 
 void loop() {
   pollSerial();
+  motionService();
   unsigned long now = micros();
-  serviceLine(now);
+  bool planning = motionBusy();
   for (uint8_t i = 0; i < NUM_AXES; i++)
-    if (!(ln.active && (i == AX_X || i == AX_Y))) serviceAxis(axes[i], now);
+    if (!(planning && (i == AX_X || i == AX_Y))) serviceAxis(axes[i], now);
   guardRLimit();
   pollSwitches();
 }
