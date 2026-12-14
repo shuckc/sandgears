@@ -15,6 +15,12 @@ about 6 minutes point by point before. Differences from the plan below:
   (MightyCore's 64-byte receive buffer, not raised);
 - `dry=1` on a job keeps the drivers off and restores the positions after,
   for testing timing without moving the table.
+- the pattern centre is not the homing point: the switch trips at slightly
+  different radii at different arm angles, so rho = 0 lies `rcentre` steps
+  (saved, default 100, about 2 mm) outside the homing point, and the
+  segmenter maps rho = rcentre + mm x 48.5 steps rather than using
+  rho_home = 1.2 mm. Jobs default to full size at the rlimit radius, and the
+  generators default to size 1.0.
 
 Today every pattern point is one firmware move that starts and ends at rest,
 and the host waits for `done:` before sending the next. The default Farris

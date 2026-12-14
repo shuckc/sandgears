@@ -350,7 +350,7 @@ bool motionHeld() { return held; }
 static void jobAtPoint(uint32_t p) { jobAt = p; }
 
 static float machineDeg() { return polarT() / T_STEPS_PER_DEG; }
-static float machineMm() { return RHO_HOME + polarR() / R_STEPS_PER_MM; }
+static float machineMm() { return rhoHome() + polarR() / R_STEPS_PER_MM; }
 
 // Copy the interrupt's positions into the axes (status, rlimit guard, polar
 // coordinates). Called every loop while the engine has work.
@@ -444,7 +444,7 @@ static void segmentFill() {
       float d = segDeg + (segToDeg - segDeg) * f, m = segMm + (segToMm - segMm) * f;
       float d0 = segDeg + (segToDeg - segDeg) * (segK - 1) / segN, m0 = segMm + (segToMm - segMm) * (segK - 1) / segN;
       int32_t T = lround(d * T_STEPS_PER_DEG);
-      int32_t R = lround((m - RHO_HOME) * R_STEPS_PER_MM);
+      int32_t R = lround((m - rhoHome()) * R_STEPS_PER_MM);
       if (R > rLimit && R > segR) {
         jobErrorR(F("rlimit: R would reach"), R, rLimit, true);
         return;
@@ -627,7 +627,8 @@ static bool jobSetting(const char *tok) {
 }
 
 static void jobDefaults() {
-  jobRmax = 100;
+  // full size: rho 1 lands one step inside rlimit
+  jobRmax = rLimit == RLIMIT_OFF ? 100 : rhoHome() + (rLimit - 1) / R_STEPS_PER_MM;
   jobRot = 0;
   jobSign = 1;
   jobSpeed = 0;

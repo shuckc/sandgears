@@ -70,7 +70,8 @@
 //
 // Build: arduino-cli compile --libraries firmware/libraries ... (needs sandgen).
 //
-// Homing X sets R = 0, which is rho = RHO_HOME (1.2 mm). Raw X/Y moves are
+// Homing X sets R = 0 at the homing point; the pattern centre (rho = 0) is
+// rcentre steps further out (default 100), so patterns keep clear of the switch. Raw X/Y moves are
 // refused while a polar move runs; Z and E are unaffected.
 //
 // Positions are in steps and start at 0 after every boot. Drivers enable
@@ -140,6 +141,12 @@ int8_t couple = 0;  // 0 off, +1 / -1: sign of the X compensation
 long rBase = 0;     // X offset that makes R = 0 at the homed radius
 const long RLIMIT_OFF = 0x7FFFFFFFL;
 long rLimit = RLIMIT_OFF;  // max R (rack steps); set from defaults / EEPROM at boot
+// The pattern centre (rho = 0) lies rCentre steps outside the homing point (where
+// the switch closes again), so patterns never press the switch: it trips at
+// slightly different radii at different arm angles. R is still counted from
+// the homing point, so rlimit is unaffected.
+const long DEFAULT_RCENTRE = 100;
+long rCentre = DEFAULT_RCENTRE;
 
 static void printPolar();
 static void printRLimit();
@@ -232,6 +239,8 @@ static void printStatus() {
   Serial.print(motionBusy() ? F(", moving") : F(""));
   Serial.print(F(", coupling "));
   Serial.print(couple > 0 ? F("+") : couple < 0 ? F("-") : F("off"));
+  Serial.print(F(", rcentre "));
+  Serial.print(rCentre);
   Serial.print(F(", "));
   printRLimit();
   Serial.println();
@@ -246,7 +255,7 @@ static void printHelp() {
   Serial.println(F("X 200 | X-200 | X=500 | home X [X|Y|Z|any] | hlimit X|all N | zero X|all"));
   Serial.println(F("speed X|all N | accel X|all N | hspeed N"));
   Serial.println(F("invert X|all (motor direction) | homeinvert X|Y|Z (NC <-> NO switch)"));
-  Serial.println(F("polar: T 900 | R-200 | T=14400 R=0 | P <deg> <mm> | couple +|-|off | zero T|R")); Serial.println(F("rlimit <steps> | <mm>mm | off (max R)"));
+  Serial.println(F("polar: T 900 | R-200 | T=14400 R=0 | P <deg> <mm> | couple +|-|off | zero T|R")); Serial.println(F("rlimit <steps> | <mm>mm | off (max R) | rcentre <steps> (pattern centre outside the homing point)"));
   Serial.println(F("job rmax=<mm> rot=<deg> mirror=0|1 speed=<mm/s> dry=0|1, then pt <theta> <rho> ... end"));
   Serial.println(F("gen <key> [param=value ...] [rmax= rot= mirror= speed= dry=] | gen list | gen params <key>"));
   Serial.println(F("hold | resume | bspeed <mm/s> | baccel <mm/s2> | jerk <steps/s>"));
@@ -313,7 +322,7 @@ static void serviceHoming(Axis &a, unsigned long now) {
     if (a.homeHits >= 2) {
       endHoming(a);
       a.pos = a.target = 0;
-      if (&a == &axes[0]) homedX();   // X is the radius: R = 0 here (rho = RHO_HOME)
+      if (&a == &axes[0]) homedX();   // X is the radius: R = 0 here, the homing point
       Serial.print(a.name);
       Serial.print(F(" homed: switch "));
       Serial.print(SWITCH_NAMES[a.homeHit]);
@@ -386,17 +395,32 @@ static void serviceAxis(Axis &a, unsigned long now) {
   if ((long)(now - a.nextUs) > 100000L) a.nextUs = now;
 }
 
+// Reports carry the position where the change began (its first poll), not
+// where the debounce ended, so switch positions can be measured while moving.
+static long switchAtT[NUM_SWITCHES], switchAtR[NUM_SWITCHES];
 static void pollSwitches() {
   for (uint8_t i = 0; i < NUM_SWITCHES; i++) {
     bool t = switchTriggered(i);
     if (t == switchReported[i]) {
       switchStable[i] = 0;
-    } else if (++switchStable[i] >= 50) {  // ~50 consistent polls before reporting
-      switchReported[i] = t;
-      switchStable[i] = 0;
-      Serial.print(F("switch "));
-      printSwitch(i);
-      Serial.println();
+    } else {
+      if (switchStable[i] == 0) {
+        motionSyncPos();
+        switchAtT[i] = polarT();
+        switchAtR[i] = polarR();
+      }
+      if (++switchStable[i] >= 50) {  // ~50 consistent polls before reporting
+        switchReported[i] = t;
+        switchStable[i] = 0;
+        Serial.print(F("switch "));
+        printSwitch(i);
+        Serial.print(F(" at T="));
+        Serial.print(switchAtT[i]);
+        Serial.print(F(" ("));
+        Serial.print(stepsToDeg(switchAtT[i]), 2);
+        Serial.print(F(" deg) R="));
+        Serial.println(switchAtR[i]);
+      }
     }
   }
 }
@@ -421,10 +445,12 @@ const long G1_TEETH = 20, G2_TEETH = 90;       // driving pinion, ring gear
 const long CP_TEETH = 14;                      // centre pinion
 const float C_MOD = 1.5;                       // centre pinion / rack module
 const float RHO_MAX = 109;                     // mm: design reach (config.scad rho_max), the default rlimit
-const float RHO_HOME = 1.2;                    // mm: radius where homing zeroes X
-                                               // (switch closes again: homing.scad rho_reset)
+const float RHO_HOME_CAD = 1.2;                // mm: radius of the homing point in the CAD model
+                                               // (switch closes again: homing.scad rho_reset); sets the default rlimit
 const float T_STEPS_PER_DEG = MOTOR_STEPS * (float)G2_TEETH / G1_TEETH / 360.0f;   // 40
 const float R_STEPS_PER_MM = MOTOR_STEPS / (CP_TEETH * C_MOD * (float)M_PI);       // 48.50
+static float rhoHome() { return -rCentre / R_STEPS_PER_MM; }  // rho (mm) at R = 0, the homing point
+static float stepsToDeg(long t) { return t / T_STEPS_PER_DEG; }
 const uint8_t AX_X = 0, AX_Y = 1;
 
 static long roundDiv(long a, long b) { return a >= 0 ? (a + b / 2) / b : -((-a + b / 2) / b); }
@@ -445,7 +471,7 @@ static void printPolar() {
   Serial.print(F(" deg)  R="));
   Serial.print(polarR());
   Serial.print(F(" (rho "));
-  Serial.print(RHO_HOME + polarR() / R_STEPS_PER_MM, 2);
+  Serial.print(rhoHome() + polarR() / R_STEPS_PER_MM, 2);
   Serial.print(F(" mm)"));
 }
 
@@ -495,13 +521,13 @@ static void printRLimit() {
   }
   Serial.print(rLimit);
   Serial.print(F(" (rho "));
-  Serial.print(RHO_HOME + rLimit / R_STEPS_PER_MM, 1);
+  Serial.print(rhoHome() + rLimit / R_STEPS_PER_MM, 1);
   Serial.print(F(" mm)"));
 }
 
 static void polarGo(long t, long r) {
   if (!rAllowed(r)) return;
-  motionMove(t / T_STEPS_PER_DEG, RHO_HOME + r / R_STEPS_PER_MM);
+  motionMove(t / T_STEPS_PER_DEG, rhoHome() + r / R_STEPS_PER_MM);
   if (couple == 0) Serial.println(F("(coupling off: R is raw X; set it with couple + or couple -)"));
 }
 
@@ -525,10 +551,11 @@ struct Settings {
   uint16_t accel[NUM_AXES];     // steps/s^2
   uint16_t hspeed;              // homing steps/s
   float ball[3];                // planner: ball speed mm/s, ball accel mm/s^2, jerk steps/s
+  int16_t rcentre;              // steps from the homing point out to the pattern centre
   uint8_t check;                // sum of the bytes above
 };
 const uint16_t SETTINGS_MAGIC = 0x5347;  // "SG"
-const uint8_t SETTINGS_VERSION = 4;  // 2: rlimit; 3: speed, accel, hspeed; 4: planner
+const uint8_t SETTINGS_VERSION = 5;  // 2: rlimit; 3: speed, accel, hspeed; 4: planner; 5: rcentre
 const int SETTINGS_ADDR = 0;
 
 // (takes bytes, not a Settings&: Arduino's generated prototypes come before the struct)
@@ -556,6 +583,7 @@ static void saveSettings() {
   s.rlimit = rLimit;
   s.hspeed = (uint16_t)homingSpeed;
   for (uint8_t i = 0; i < 3; i++) s.ball[i] = motionGetSetting(i);
+  s.rcentre = (int16_t)rCentre;
   s.check = settingsSum(&s);
   EEPROM.put(SETTINGS_ADDR, s);  // only rewrites bytes that changed
   Serial.println(F("(settings saved)"));
@@ -571,7 +599,8 @@ static void applyDefaults() {
   for (uint8_t i = 0; i < NUM_SWITCHES; i++) switchTrigHigh[i] = true;
   couple = 0;
   rBase = 0;
-  rLimit = lround((RHO_MAX - RHO_HOME) * R_STEPS_PER_MM);
+  rLimit = lround((RHO_MAX - RHO_HOME_CAD) * R_STEPS_PER_MM);  // physical reach, whatever rcentre is
+  rCentre = DEFAULT_RCENTRE;
   homingSpeed = DEFAULT_HSPEED;
   motionSetSetting(0, 25);
   motionSetSetting(1, 100);
@@ -581,17 +610,22 @@ static void applyDefaults() {
 static void loadSettings() {
   Settings s;
   EEPROM.get(SETTINGS_ADDR, s);
-  // Version 3 is version 4 without the planner values: its checksum byte sits
-  // where ball[] now starts. Keep its settings and add the planner defaults.
+  // Older versions are this layout cut short before a field: their checksum
+  // byte sits where that field now starts. Keep their settings and add the
+  // defaults for what they lack.
   bool migrated = false;
-  if (s.magic == SETTINGS_MAGIC && s.version == 3) {
+  if (s.magic == SETTINGS_MAGIC && (s.version == 3 || s.version == 4)) {
+    size_t end = s.version == 3 ? offsetof(Settings, ball) : offsetof(Settings, rcentre);
     const uint8_t *raw = (const uint8_t *)&s;
     uint8_t sum = 0;
-    for (size_t k = 0; k < offsetof(Settings, ball); k++) sum += raw[k];
-    if (raw[offsetof(Settings, ball)] == sum) {
-      s.ball[0] = 25;
-      s.ball[1] = 100;
-      s.ball[2] = 300;
+    for (size_t k = 0; k < end; k++) sum += raw[k];
+    if (raw[end] == sum) {
+      if (s.version == 3) {
+        s.ball[0] = 25;
+        s.ball[1] = 100;
+        s.ball[2] = 300;
+      }
+      s.rcentre = DEFAULT_RCENTRE;
       s.version = SETTINGS_VERSION;
       s.check = settingsSum(&s);
       migrated = true;
@@ -600,6 +634,7 @@ static void loadSettings() {
   bool ok = s.magic == SETTINGS_MAGIC && s.version == SETTINGS_VERSION && s.check == settingsSum(&s);
   // Speeds of 0 would divide by zero in the motion code: treat as corrupt.
   if (ok && (s.hspeed < 1 || s.hspeed > 5000)) ok = false;
+  if (ok && (s.rcentre < 0 || s.rcentre > 2000)) ok = false;
   if (ok && !(s.ball[0] >= 1 && s.ball[0] <= 500 && s.ball[1] >= 1 && s.ball[1] <= 5000 && s.ball[2] >= 0 && s.ball[2] <= 20000)) ok = false;
   for (uint8_t i = 0; ok && i < NUM_AXES; i++)
     if (s.speed[i] < 1 || s.speed[i] > 20000 || s.accel[i] < 1 || s.accel[i] > 20000) ok = false;
@@ -619,6 +654,7 @@ static void loadSettings() {
   rLimit = s.rlimit;
   homingSpeed = s.hspeed;
   for (uint8_t i = 0; i < 3; i++) motionSetSetting(i, s.ball[i]);
+  rCentre = s.rcentre;
   Serial.println(F("settings loaded from EEPROM"));
   if (migrated) saveSettings();  // as version 4, with the planner defaults
 }
@@ -789,7 +825,7 @@ static void cmdP(char *degTok, char *mmTok) {
     err(F("X/Y busy; wait or stop first"));
     return;
   }
-  polarGo(lround(deg * T_STEPS_PER_DEG), lround((mm - RHO_HOME) * R_STEPS_PER_MM));
+  polarGo(lround(deg * T_STEPS_PER_DEG), lround((mm - rhoHome()) * R_STEPS_PER_MM));
 }
 
 // couple + | - | off. Keeps R where it is (only its meaning of X changes).
@@ -952,6 +988,25 @@ static void runCommand(char *line) {
       if (mask & (1 << i)) axes[i].hlimit = n;
     Serial.println(F("ok"));
     saveSettings();
+  } else if (!strcasecmp(cmd, "rcentre")) {
+    if (a1) {
+      long n;
+      if (!parseLong(a1, n) || n < 0 || n > 2000) {
+        err(F("usage: rcentre <steps 0..2000>  (pattern centre this far outside the homing point)"));
+        return;
+      }
+      if (motionBusy()) {
+        err(F("planner busy; stop first"));
+        return;
+      }
+      rCentre = n;
+      saveSettings();
+    }
+    Serial.print(F("rcentre "));
+    Serial.print(rCentre);
+    Serial.print(F(" steps ("));
+    Serial.print(rCentre / R_STEPS_PER_MM, 2);
+    Serial.println(F(" mm outside the homing point)"));
   } else if (!strcasecmp(cmd, "rlimit")) {
     if (a1) {
       long n;
@@ -965,7 +1020,7 @@ static void runCommand(char *line) {
           err(F("usage: rlimit <steps> | <mm>mm | off"));
           return;
         }
-        n = lround((mm - RHO_HOME) * R_STEPS_PER_MM);
+        n = lround((mm - rhoHome()) * R_STEPS_PER_MM);
       } else if (!parseLong(a1, n)) {
         err(F("usage: rlimit <steps> | <mm>mm | off"));
         return;
