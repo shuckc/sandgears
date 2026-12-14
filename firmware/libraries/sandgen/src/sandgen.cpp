@@ -133,7 +133,7 @@ class Farris : public CartesianGenerator {
   const char *key() const override { return "farris"; }
   const char *name() const override { return "Farris curve"; }
   PARAMS({"p", L("Frequency p"), -20, 20, 1, 1}, {"q", L("Frequency q"), -20, 20, 6, 1},
-         {"s", L("Frequency s"), -20, 20, -14, 1}, {"size", L("Size (fraction of radius)"), 0.05f, 1, 0.9f, 0.01f},
+         {"s", L("Frequency s"), -20, 20, -14, 1}, {"size", L("Size (fraction of radius)"), 0.05f, 1, 1, 0.01f},
          {"rotation", L("Rotation (degrees)"), -180, 180, 0, 1})
  protected:
   void start() override { i_ = 0; }
@@ -155,13 +155,14 @@ class Farris : public CartesianGenerator {
 
 // ---- Wiggly spiral: polar ----
 // An Archimedean spiral from `start` inwards by `pitch` per turn, its radius
-// modulated by a sine of `amplitude` with `wiggles` (whole) periods per turn,
-// sampled every `step` degrees until the spiral reaches `end`.
+// pulled in by up to twice `amplitude` by a sine with `wiggles` (whole)
+// periods per turn, so the wiggles never pass the spiral: the outermost point
+// is `start`. Sampled every `step` degrees until the spiral reaches `end`.
 class WigglySpiral : public PolarGenerator {
  public:
   const char *key() const override { return "wigglyspiral"; }
   const char *name() const override { return "Wiggly spiral"; }
-  PARAMS({"start", L("Start radius"), 0, 1, 0.9f, 0.01f}, {"end", L("End radius"), 0, 1, 0, 0.01f},
+  PARAMS({"start", L("Start radius"), 0, 1, 1, 0.01f}, {"end", L("End radius"), 0, 1, 0, 0.01f},
          {"pitch", L("Pitch (radius per turn)"), 0.005f, 0.5f, 0.05f, 0.005f},
          {"amplitude", L("Wiggle amplitude"), 0, 0.2f, 0.02f, 0.005f},
          {"wiggles", L("Wiggles per turn"), 0, 60, 16, 1}, {"step", L("Step (degrees)"), 0.25f, 10, 1, 0.25f})
@@ -171,7 +172,7 @@ class WigglySpiral : public PolarGenerator {
     float sign = v(1) < v(0) ? -1.0f : 1.0f;  // inwards, or outwards if end > start
     float base = v(0) + sign * v(2) * theta / TWO_PI_F;
     if (i_ > 0 && (sign < 0 ? base < v(1) : base > v(1))) return false;
-    float r = base + v(3) * sinf(floorf(v(4)) * theta);
+    float r = base - v(3) * (1 - sinf(floorf(v(4)) * theta));
     p.theta = theta;
     p.rho = r < 0 ? 0 : (r > 1 ? 1 : r);
     i_++;
@@ -250,14 +251,15 @@ class Spokes : public CartesianGenerator {
 };
 
 // ---- Spiral band: polar ----
-// A square wave drawn along an Archimedean spiral from `outer` in to `inner`
-// over `turns` turns: `teeth` per turn, each crossing a band `width` wide with
-// a radial rung, then running along one edge of the band.
+// A square wave drawn along an Archimedean spiral over `turns` turns: `teeth`
+// per turn, each crossing a band `width` wide with a radial rung, then running
+// along one edge of the band. The band's outer edge starts at `outer` and its
+// inner edge ends at `inner`.
 class SpiralBand : public PolarGenerator {
  public:
   const char *key() const override { return "spiralband"; }
   const char *name() const override { return "Spiral band"; }
-  PARAMS({"outer", L("Outer radius"), 0.1f, 1, 0.95f, 0.01f}, {"inner", L("Inner radius"), 0, 0.9f, 0.1f, 0.01f},
+  PARAMS({"outer", L("Outer edge"), 0.1f, 1, 1, 0.01f}, {"inner", L("Inner edge"), 0, 0.9f, 0.1f, 0.01f},
          {"turns", L("Turns"), 1, 40, 9, 1}, {"teeth", L("Teeth per turn"), 6, 240, 60, 1},
          {"width", L("Band width"), 0.005f, 0.2f, 0.05f, 0.005f})
   void begin() override { i_ = 0; }
@@ -268,7 +270,8 @@ class SpiralBand : public PolarGenerator {
     uint32_t teeth = (uint32_t)(v(2) * v(3)), k = i_ / 2;
     if (k > teeth) return false;
     float f = (float)k / teeth;
-    float centre = v(0) + (v(1) - v(0)) * f, half = v(4) / 2;
+    float half = v(4) / 2, c0 = v(0) - half, c1 = v(1) + half;
+    float centre = c0 + (c1 - c0) * f;
     bool first = (i_ % 2) == 0, outerFirst = (k % 2) == 0;
     bool outer = first ? outerFirst : !outerFirst;
     float r = centre + (outer ? half : -half);
@@ -319,7 +322,7 @@ class Heart : public CartesianGenerator {
  public:
   const char *key() const override { return "heart"; }
   const char *name() const override { return "Heart spiral"; }
-  PARAMS({"hearts", L("Hearts"), 1, 80, 24, 1}, {"size", L("Size (fraction of radius)"), 0.05f, 1, 0.9f, 0.01f},
+  PARAMS({"hearts", L("Hearts"), 1, 80, 24, 1}, {"size", L("Size (fraction of radius)"), 0.05f, 1, 1, 0.01f},
          {"inner", L("Innermost size"), 0, 1, 0.05f, 0.01f}, {"twist", L("Twist (degrees per heart)"), -30, 30, 0, 0.5f})
  protected:
   // the curve spans x -16..16 and y -17..11.92; shifted up by 0.084 its
@@ -358,7 +361,7 @@ class FermatSpiral : public PolarGenerator {
  public:
   const char *key() const override { return "fermat"; }
   const char *name() const override { return "Fermat's spiral"; }
-  PARAMS({"turns", L("Turns per arm"), 1, 30, 6, 1}, {"size", L("Size (fraction of radius)"), 0.05f, 1, 0.95f, 0.01f},
+  PARAMS({"turns", L("Turns per arm"), 1, 30, 6, 1}, {"size", L("Size (fraction of radius)"), 0.05f, 1, 1, 0.01f},
          {"power", L("Power (0.5 Fermat, 1 Archimedes)"), 0.25f, 1.5f, 0.5f, 0.05f},
          {"step", L("Step (degrees)"), 0.5f, 10, 2, 0.5f})
   void begin() override {
@@ -398,7 +401,7 @@ class Spirograph : public CartesianGenerator {
   const char *name() const override { return "Spirograph"; }
   PARAMS({"ring", L("Ring teeth"), 10, 200, 96, 1}, {"wheel", L("Wheel teeth"), 5, 199, 63, 1},
          {"pen", L("Pen (fraction of the wheel)"), 0, 1.5f, 0.8f, 0.01f}, {"outside", L("Roll outside (0/1)"), 0, 1, 0, 1},
-         {"size", L("Size (fraction of radius)"), 0.05f, 1, 0.9f, 0.01f})
+         {"size", L("Size (fraction of radius)"), 0.05f, 1, 1, 0.01f})
  protected:
   void start() override {
     uint32_t R = (uint32_t)v(0), r = (uint32_t)v(1);
@@ -440,7 +443,7 @@ class Rose : public PolarGenerator {
   const char *key() const override { return "rose"; }
   const char *name() const override { return "Rose"; }
   PARAMS({"n", L("Petal numerator n"), 1, 20, 5, 1}, {"d", L("Denominator d"), 1, 10, 4, 1},
-         {"size", L("Size (fraction of radius)"), 0.05f, 1, 0.9f, 0.01f}, {"rotation", L("Rotation (degrees)"), -180, 180, 0, 1})
+         {"size", L("Size (fraction of radius)"), 0.05f, 1, 1, 0.01f}, {"rotation", L("Rotation (degrees)"), -180, 180, 0, 1})
   void begin() override {
     s_ = 0;
     flip_ = 0;
