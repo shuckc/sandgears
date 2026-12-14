@@ -405,7 +405,9 @@ static void pollSwitches() {
       switchStable[i] = 0;
     } else {
       if (switchStable[i] == 0) {
-        motionSyncPos();
+        // only when the planner owns X/Y: otherwise its counters are stale and
+        // would overwrite the per-axis engine's positions (homing, jogs)
+        if (motionBusy()) motionSyncPos();
         switchAtT[i] = polarT();
         switchAtR[i] = polarR();
       }
