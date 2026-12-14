@@ -22,14 +22,15 @@ import json
 import math
 import pathlib
 import re
+import subprocess
 import threading
 import time
 
 from aiohttp import WSMsgType, web
 
-import presets
 
 HERE = pathlib.Path(__file__).resolve().parent
+GENPTS = HERE / "genpts"  # the firmware's pattern generators, built for the PC (make -C firmware/tools)
 LOG_KEEP = 300
 
 
@@ -76,6 +77,41 @@ class WebApp:
         self.axes = {}                      # raw motor positions, X/Y/Z/E -> steps
         self.drivers = None                 # motor drivers on/off as the board last reported
         board.add_listener(self._on_line)
+        self.catalogue = self._load_generators()
+
+    # ---- presets: the firmware's generators, via genpts ----
+
+    def _load_generators(self):
+        """Build genpts if it is missing or older than its sources, then read
+        its catalogue. Presets are the same C++ the board runs."""
+        srcs = [HERE / "genpts.cpp", HERE.parent / "libraries/sandgen/src/sandgen.cpp",
+                HERE.parent / "libraries/sandgen/src/sandgen.h"]
+        if not GENPTS.exists() or any(p.stat().st_mtime > GENPTS.stat().st_mtime for p in srcs):
+            r = subprocess.run(["make", "-C", str(HERE), "genpts"], capture_output=True, text=True)
+            if r.returncode != 0:
+                self.log(f"[web] could not build genpts, so no presets: {r.stderr.strip()[-300:]}")
+                return []
+        r = subprocess.run([str(GENPTS), "--list"], capture_output=True, text=True)
+        if r.returncode != 0:
+            self.log(f"[web] genpts --list failed: {r.stderr.strip()}")
+            return []
+        return json.loads(r.stdout)
+
+    async def _generate(self, key, values):
+        spec = next((g for g in self.catalogue if g["key"] == key), None)
+        if spec is None:
+            raise RuntimeError(f"no preset {key!r}")
+        args = []
+        for p in spec["params"]:
+            v = float(values.get(p["key"], p["default"]))
+            args.append(f"{p['key']}={v:g}")
+        proc = await asyncio.create_subprocess_exec(str(GENPTS), key, *args, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.PIPE)
+        out, err = await proc.communicate()
+        if proc.returncode != 0:
+            raise RuntimeError(f"genpts {key}: {err.decode().strip()}")
+        points, _ = parse_thr(out.decode())
+        return points, f"{spec['name']} ({', '.join(args)})"
 
     # ---- plumbing ----
 
@@ -190,7 +226,7 @@ class WebApp:
         await ws.prepare(request)
         self.sockets.add(ws)
         await ws.send_str(json.dumps({"type": "log", "lines": list(self.lines)}))
-        await ws.send_str(json.dumps({"type": "presets", "presets": presets.catalogue()}))
+        await ws.send_str(json.dumps({"type": "presets", "presets": self.catalogue}))
         if self.axes:
             await ws.send_str(json.dumps({"type": "axes", "axes": self.axes}))
         if self.drivers is not None:
@@ -230,9 +266,7 @@ class WebApp:
             self._set_pattern(m.get("name", "pattern"), points, note)
         elif cmd == "preset":
             key = m.get("key")
-            if key not in presets.PRESETS:
-                raise RuntimeError(f"no preset {key!r}")
-            points, name = presets.generate(key, m.get("values", {}))
+            points, name = await self._generate(key, m.get("values", {}))
             self._set_pattern(name, points, "", quiet=True)
         elif cmd == "goto":
             await self._goto(float(m.get("deg", 0)), float(m.get("rho", 0)), float(m.get("rmax", 100)))
