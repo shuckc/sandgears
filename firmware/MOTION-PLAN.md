@@ -1,6 +1,20 @@
 # Motion plan: smooth playback, on-board generators
 
-Status: **proposal for review** (nothing here is built yet).
+Status: **phases 1 to 4 built** (`stepper-test/motion.ino`, `libraries/sandgen`,
+the web player streaming through it) and dry-run tested on the board: the
+Farris curve (2 316 points) plays in 71 s at 25 mm/s with no underruns, versus
+about 6 minutes point by point before. Differences from the plan below:
+
+- raw X/Y moves and homing keep the per-axis engine (refused while the
+  planner is busy); `P` and `T`/`R` moves go through the planner;
+- the newest block always plans to end at rest (simpler; 16 blocks of
+  lookahead make the difference negligible);
+- the point buffer holds 72: points beyond 64 are queued but answered `ok`
+  only as the queue drains, so the board always reads its serial input and
+  `!` always gets through; the host keeps unanswered lines under 56 bytes
+  (MightyCore's 64-byte receive buffer, not raised);
+- `dry=1` on a job keeps the drivers off and restores the positions after,
+  for testing timing without moving the table.
 
 Today every pattern point is one firmware move that starts and ends at rest,
 and the host waits for `done:` before sending the next. The default Farris
