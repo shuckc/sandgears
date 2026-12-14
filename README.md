@@ -74,3 +74,20 @@ the bearing's 100 mm OD plus a 3 mm wall; an assert in `config.scad` reports the
 | 2 | 49 | 113 mm |
 
 Current: module 1.5, 20/90 teeth, 34.6/155.9 mm PCD (BOSL2 helical gears are sized by normal module, so PCD = mod x teeth / cos 30 deg), 4.5:1, `r1` = 95.6 mm.
+
+## Licence
+
+The hardware design is open hardware under the **CERN Open Hardware Licence v2, Permissive**
+(CERN-OHL-P-2.0, [LICENSE-HARDWARE](LICENSE-HARDWARE)); the software is under the **MIT licence**
+([LICENSE](LICENSE)).
+
+| Covered by | What |
+|---|---|
+| CERN-OHL-P-2.0 | the OpenSCAD design and its checks (`*.scad`, `parts/`, `checks/`), the generated STLs and images (`stl/`, `images/`), and the build notes (`fasteners.md`) |
+| MIT | everything under `firmware/` (controller firmware, pattern generators, the ESP32-C3 programmer, `sgterm` and its web player), `scripts/` and the `Makefile` |
+| Neither | `NEMA-17-42mm-GM42BYG-Stepper-Motor-drawing.jpg`, the motor maker's drawing, kept for reference |
+
+The pattern generators in `firmware/libraries/sandgen` are written from the curves' mathematical
+definitions. The choice of patterns was inspired by Mark Roland's
+[sand-table pattern maker](https://github.com/markroland/sand-table-pattern-maker), whose code is under
+its own licence (CC BY-NC-SA 4.0) and is not included here.
