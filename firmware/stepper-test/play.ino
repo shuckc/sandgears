@@ -14,6 +14,10 @@
 #include <sandgen.h>
 
 const uint8_t PIN_PLAY_BTN = 24;  // E_T input
+// D1 (PIN_LED_D1, lit when high) shows readiness: flashing until home all has
+// succeeded since power-up (and while homing), solid while idle (a press would
+// start a pattern), off while a pattern, move or click job runs.
+const unsigned long LED_FLASH_MS = 250;
 const unsigned long PLAY_DEBOUNCE_MS = 30;
 
 static uint8_t playMode = 0;  // 0 off, 1 play when the button opens (NC), 2 when it closes (NO); saved
@@ -29,6 +33,8 @@ void playSetSetting(uint8_t i, uint8_t v) {
 }
 
 void playInit() {
+  pinMode(PIN_LED_D1, OUTPUT);
+  digitalWrite(PIN_LED_D1, LOW);
   pinMode(PIN_PLAY_BTN, INPUT);  // the board's pull-up, no internal one needed
   btnStable = btnLast = digitalRead(PIN_PLAY_BTN);
   btnChangeMs = millis();
@@ -71,7 +77,15 @@ void playPress() {
   playStart();
 }
 
+static void ledService() {
+  bool on;
+  if (!homedAll || calActive() || playPending) on = (millis() / LED_FLASH_MS) % 2;  // not ready yet
+  else on = playIdle();                                                            // solid: ready
+  digitalWrite(PIN_LED_D1, on ? HIGH : LOW);
+}
+
 void playService() {
+  ledService();
   if (playPending && !calActive()) {
     playPending = false;
     if (homedAll) playStart();
