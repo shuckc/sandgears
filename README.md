@@ -90,7 +90,9 @@ python3 firmware/tools/sgterm.py --web             # serial terminal + web patte
 
 `sgterm` needs pyserial, and `--web` needs aiohttp (`firmware/tools/requirements.txt`). After power-up, run
 `home all` (or the web page's Home all) before playing patterns: it zeroes the radius and the arm angle from
-the homing switch. `firmware/esp32c3-avrisp` turns an ESP32-C3 into the ISP programmer used to put the
+the homing switch, and ends at `P 0 0`. For unattended use (both saved on the board): `autohome 1` runs it at
+every power-up, and `playnext 1` makes a normally-closed button on the E_T (extruder thermistor) contacts play
+the next preset each time it is pressed (`playnext 2` for a normally-open one; `next` does the same by hand). `firmware/esp32c3-avrisp` turns an ESP32-C3 into the ISP programmer used to put the
 bootloader on the board.
 
 ## Licence

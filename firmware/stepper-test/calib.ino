@@ -11,7 +11,7 @@
 //   3. fit trip(theta) = a + b cos(theta) + c sin(theta) (and the same for the
 //      release): the angle of the earliest trip becomes arm angle 0, and the
 //      mean release radius becomes R = 0, independent of where the arm was;
-//   4. move to the pattern centre (R = rcentre).
+//   4. move to P 0 0: the pattern centre (R = rcentre) at arm angle 0.
 // Arduino puts this tab after the main one (and before motion.ino): it uses
 // the main tab's globals and only motion.ino's functions.
 
@@ -223,7 +223,7 @@ void calService() {
         return;
       }
       calApply();
-      if (!calGo(polarT(), rCentre, 0)) {  // to the pattern centre
+      if (!calGo(0, rCentre, 0)) {  // P 0 0: the pattern centre, arm angle 0
         calFail(F("could not move to the centre"));
         return;
       }
@@ -233,6 +233,7 @@ void calService() {
     case CAL_FINAL:
       if (motionBusy()) return;
       calState = CAL_IDLE;
+      homedAll = true;
       Serial.println(F("calib: done"));
       return;
   }

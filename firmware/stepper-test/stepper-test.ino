@@ -70,6 +70,11 @@
 //                               ball speed, ball acceleration, and how much any
 //                               motor's speed may jump at a corner (saved)
 // dry=1 runs with the motor drivers off and restores the positions after.
+//
+// Unattended (play.ino; saved): autohome 1 runs home all at power-up, ending at
+// P 0 0. playnext 1|2 makes a button on the E_T (extruder thermistor) input
+// play the next preset when it opens (1, normally-closed button) or closes
+// (2); next does the same from here. Presses while moving are ignored.
 // P and T/R moves go through the planner too; raw X/Y moves and homing use
 // the per-axis engine and are refused while the planner is busy.
 //
@@ -153,6 +158,8 @@ long rLimit = RLIMIT_OFF;  // max R (rack steps); set from defaults / EEPROM at 
 const long DEFAULT_RCENTRE = 100;
 long rCentre = DEFAULT_RCENTRE;
 int8_t homeOutcomeX = 0;  // last X homing: 1 homed, -1 failed (for home all)
+bool homedAll = false;     // home all has succeeded since power-up
+bool autoHome = false;     // run home all at power-up (saved)
 
 static void printPolar();
 static void printRLimit();
@@ -255,6 +262,7 @@ static void printStatus() {
   Serial.print(F(", homing speed "));
   Serial.println((int)homingSpeed);
   motionStatus();
+  playStatus();
 }
 
 static void printHelp() {
@@ -265,6 +273,7 @@ static void printHelp() {
   Serial.println(F("job rmax=<mm> rot=<deg> mirror=0|1 speed=<mm/s> dry=0|1, then pt <theta> <rho> ... end"));
   Serial.println(F("gen <key> [param=value ...] [rmax= rot= mirror= speed= dry=] | gen list | gen params <key>"));
   Serial.println(F("hold | resume | bspeed <mm/s> | baccel <mm/s2> | jerk <steps/s>"));
+  Serial.println(F("autohome 0|1 | playnext 0|1|2 (E_T button: off, opening, closing) | next"));
   Serial.println(F("on | off | stop | ! | ? | help | defaults (reset saved settings)"));
 }
 
@@ -565,10 +574,12 @@ struct Settings {
   uint16_t hspeed;              // homing steps/s
   float ball[3];                // planner: ball speed mm/s, ball accel mm/s^2, jerk steps/s
   int16_t rcentre;              // steps from the homing point out to the pattern centre
+  uint8_t autohome;             // home all at power-up
+  uint8_t playmode, playnext;   // play-next button: 0 off, 1 on opening, 2 on closing; next preset
   uint8_t check;                // sum of the bytes above
 };
 const uint16_t SETTINGS_MAGIC = 0x5347;  // "SG"
-const uint8_t SETTINGS_VERSION = 5;  // 2: rlimit; 3: speed, accel, hspeed; 4: planner; 5: rcentre
+const uint8_t SETTINGS_VERSION = 6;  // 2: rlimit; 3: speed, accel, hspeed; 4: planner; 5: rcentre; 6: play
 const int SETTINGS_ADDR = 0;
 
 // (takes bytes, not a Settings&: Arduino's generated prototypes come before the struct)
@@ -597,6 +608,9 @@ static void saveSettings() {
   s.hspeed = (uint16_t)homingSpeed;
   for (uint8_t i = 0; i < 3; i++) s.ball[i] = motionGetSetting(i);
   s.rcentre = (int16_t)rCentre;
+  s.autohome = autoHome;
+  s.playmode = playGetSetting(0);
+  s.playnext = playGetSetting(1);
   s.check = settingsSum(&s);
   EEPROM.put(SETTINGS_ADDR, s);  // only rewrites bytes that changed
   Serial.println(F("(settings saved)"));
@@ -614,6 +628,9 @@ static void applyDefaults() {
   rBase = 0;
   rLimit = lround((RHO_MAX - RHO_HOME_CAD) * R_STEPS_PER_MM);  // physical reach, whatever rcentre is
   rCentre = DEFAULT_RCENTRE;
+  autoHome = false;
+  playSetSetting(0, 0);
+  playSetSetting(1, 0);
   homingSpeed = DEFAULT_HSPEED;
   motionSetSetting(0, 25);
   motionSetSetting(1, 100);
@@ -627,8 +644,9 @@ static void loadSettings() {
   // byte sits where that field now starts. Keep their settings and add the
   // defaults for what they lack.
   bool migrated = false;
-  if (s.magic == SETTINGS_MAGIC && (s.version == 3 || s.version == 4)) {
-    size_t end = s.version == 3 ? offsetof(Settings, ball) : offsetof(Settings, rcentre);
+  if (s.magic == SETTINGS_MAGIC && s.version >= 3 && s.version <= 5) {
+    size_t end = s.version == 3 ? offsetof(Settings, ball)
+               : s.version == 4 ? offsetof(Settings, rcentre) : offsetof(Settings, autohome);
     const uint8_t *raw = (const uint8_t *)&s;
     uint8_t sum = 0;
     for (size_t k = 0; k < end; k++) sum += raw[k];
@@ -638,7 +656,10 @@ static void loadSettings() {
         s.ball[1] = 100;
         s.ball[2] = 300;
       }
-      s.rcentre = DEFAULT_RCENTRE;
+      if (s.version <= 4) s.rcentre = DEFAULT_RCENTRE;
+      s.autohome = 0;
+      s.playmode = 0;
+      s.playnext = 0;
       s.version = SETTINGS_VERSION;
       s.check = settingsSum(&s);
       migrated = true;
@@ -668,6 +689,9 @@ static void loadSettings() {
   homingSpeed = s.hspeed;
   for (uint8_t i = 0; i < 3; i++) motionSetSetting(i, s.ball[i]);
   rCentre = s.rcentre;
+  autoHome = s.autohome;
+  playSetSetting(0, s.playmode);
+  playSetSetting(1, s.playnext);
   Serial.println(F("settings loaded from EEPROM"));
   if (migrated) saveSettings();  // as version 4, with the planner defaults
 }
@@ -1008,6 +1032,21 @@ static void runCommand(char *line) {
       if (mask & (1 << i)) axes[i].hlimit = n;
     Serial.println(F("ok"));
     saveSettings();
+  } else if (!strcasecmp(cmd, "next")) {
+    playPress();
+  } else if (!strcasecmp(cmd, "autohome") || !strcasecmp(cmd, "playnext")) {
+    bool isAuto = tolower(cmd[0]) == 'a';
+    if (a1) {
+      long n;
+      if (!parseLong(a1, n) || n < 0 || n > (isAuto ? 1 : 2)) {
+        err(isAuto ? F("usage: autohome 0|1") : F("usage: playnext 0|1|2  (off, on opening, on closing)"));
+        return;
+      }
+      if (isAuto) autoHome = n;
+      else playSetSetting(0, n);
+      saveSettings();
+    }
+    playStatus();
   } else if (!strcasecmp(cmd, "rcentre")) {
     if (a1) {
       long n;
@@ -1134,13 +1173,19 @@ void setup() {
     pinMode(SWITCH_PINS[i], INPUT_PULLUP);
     switchReported[i] = switchTriggered(i);
   }
+  playInit();
   printStatus();
+  if (autoHome) {
+    Serial.println(F("autohome: home all"));
+    calStart();
+  }
 }
 
 void loop() {
   pollSerial();
   motionService();
   calService();
+  playService();
   unsigned long now = micros();
   bool planning = motionBusy();
   for (uint8_t i = 0; i < NUM_AXES; i++)
