@@ -105,11 +105,12 @@
 const uint8_t PIN_EN_XYE = 14;  // shared enable for X, Y, E (active low)
 const uint8_t PIN_EN_Z = 26;    // Z enable (active low)
 // The MOSFET outputs light the board's LEDs: D5 hot-end, D4 bed, D6 fan (found
-// with "out"). Each also puts 12 V on its terminals. D1, wired to the CPU, lit
-// for none of these or PB0: still to be traced.
+// with "out"). Each also puts 12 V on its terminals. D1 is on chip pin 33, PA4
+// (Sanguino 27), which also goes to the LCD connector (its pin 3).
 const uint8_t PIN_HEATER_0 = 13;    // D5
 const uint8_t PIN_HEATER_BED = 12;  // D4
 const uint8_t PIN_FAN = 4;          // D6
+const uint8_t PIN_LED_D1 = 27;      // D1 (PA4), also LCD connector pin 3
 
 const uint8_t NUM_AXES = 4;
 const uint8_t NUM_SWITCHES = 3;
@@ -1043,13 +1044,15 @@ static void runCommand(char *line) {
     else if (a1 && !strcasecmp(a1, "bed")) pin = PIN_HEATER_BED;
     else if (a1 && !strcasecmp(a1, "fan")) pin = PIN_FAN;
     else if (a1 && !strcasecmp(a1, "pb0")) pin = 0;  // PB0: E direction, and the bootloader's LED pin
+    else if (a1 && !strcasecmp(a1, "d1")) pin = PIN_LED_D1;
     bool known = a1 && (!strcasecmp(a1, "heater") || !strcasecmp(a1, "bed") || !strcasecmp(a1, "fan") ||
-                        !strcasecmp(a1, "pb0"));
+                        !strcasecmp(a1, "pb0") || !strcasecmp(a1, "d1"));
     long v;
     if (!known || !parseLong(strtok(nullptr, " \t"), v) || v < 0 || v > 1) {
-      err(F("usage: out heater|bed|fan|pb0 0|1  (12 V on the heater/bed/fan terminals: nothing heating connected!)"));
+      err(F("usage: out heater|bed|fan|pb0|d1 0|1  (12 V on the heater/bed/fan terminals: nothing heating connected!)"));
       return;
     }
+    pinMode(pin, OUTPUT);
     digitalWrite(pin, v ? HIGH : LOW);
     Serial.print(F("out "));
     Serial.print(a1);
