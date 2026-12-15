@@ -104,9 +104,12 @@
 // ---- Pins (Sanguino numbering, from Marlin's pins_ANET_10.h) ----
 const uint8_t PIN_EN_XYE = 14;  // shared enable for X, Y, E (active low)
 const uint8_t PIN_EN_Z = 26;    // Z enable (active low)
-const uint8_t PIN_HEATER_0 = 13;
-const uint8_t PIN_HEATER_BED = 12;
-const uint8_t PIN_FAN = 4;
+// The MOSFET outputs light the board's LEDs: D5 hot-end, D4 bed, D6 fan (found
+// with "out"). Each also puts 12 V on its terminals. D1, wired to the CPU, lit
+// for none of these or PB0: still to be traced.
+const uint8_t PIN_HEATER_0 = 13;    // D5
+const uint8_t PIN_HEATER_BED = 12;  // D4
+const uint8_t PIN_FAN = 4;          // D6
 
 const uint8_t NUM_AXES = 4;
 const uint8_t NUM_SWITCHES = 3;
