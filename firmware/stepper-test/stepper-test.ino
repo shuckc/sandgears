@@ -1032,6 +1032,25 @@ static void runCommand(char *line) {
       if (mask & (1 << i)) axes[i].hlimit = n;
     Serial.println(F("ok"));
     saveSettings();
+  } else if (!strcasecmp(cmd, "out")) {
+    // The heater, bed and fan MOSFET outputs (and their indicator LEDs). Each
+    // puts 12 V on its terminals: only with nothing heating connected.
+    uint8_t pin = 0;
+    if (a1 && !strcasecmp(a1, "heater")) pin = PIN_HEATER_0;
+    else if (a1 && !strcasecmp(a1, "bed")) pin = PIN_HEATER_BED;
+    else if (a1 && !strcasecmp(a1, "fan")) pin = PIN_FAN;
+    else if (a1 && !strcasecmp(a1, "pb0")) pin = 0;  // PB0: E direction, and the bootloader's LED pin
+    bool known = a1 && (!strcasecmp(a1, "heater") || !strcasecmp(a1, "bed") || !strcasecmp(a1, "fan") ||
+                        !strcasecmp(a1, "pb0"));
+    long v;
+    if (!known || !parseLong(strtok(nullptr, " \t"), v) || v < 0 || v > 1) {
+      err(F("usage: out heater|bed|fan|pb0 0|1  (12 V on the heater/bed/fan terminals: nothing heating connected!)"));
+      return;
+    }
+    digitalWrite(pin, v ? HIGH : LOW);
+    Serial.print(F("out "));
+    Serial.print(a1);
+    Serial.println(v ? F(" on") : F(" off"));
   } else if (!strcasecmp(cmd, "next")) {
     playPress();
   } else if (!strcasecmp(cmd, "autohome") || !strcasecmp(cmd, "playnext")) {
