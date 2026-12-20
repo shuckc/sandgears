@@ -22,16 +22,26 @@ In 3D: [stl/assembly.stl](stl/assembly.stl) (GitHub shows it in its STL viewer).
 | Ring gear (presses onto the bearing OD) | `parts/ring_gear.scad` |
 | Base plate with 4 risers per motor (M3 heat-set insert pockets) and diagonal M3 slots for mounting in an enclosure | `parts/base.scad` |
 | Bracket (collar round the lifted motor, plate over the driving motor) | `parts/bracket.scad` |
-| Radial carriage: 2x rail (`parts/arm.scad`), rack carriage (`parts/carriage.scad`), centre pinion (`parts/center_pinion.scad`) | see below |
+| Radial carriage (see below): 2x rail, rack carriage, centre pinion | `parts/arm.scad`, `parts/carriage.scad`, `parts/center_pinion.scad` |
 | Top plate (retains the lifted motor, holds the homing switch) | `parts/top_plate.scad` |
 | Bearing seat (between the bracket and the top plate: carries the bearing's inner race) | `parts/bearing_seat.scad` |
 | Homing disk ("cone": slides on the lifted motor's shaft, presses the homing switch) | `parts/cone.scad` |
 
-Bought parts: 2x NEMA 17 (`parts/motor.scad`), 1x 80x100x10 bearing (`parts/bearing.scad`), 1x WK1-X micro switch
-(`parts/microswitch.scad`), the homing limit switch, with 2x M2 x 3 x 3.2 heat-set inserts to hold it, 1x Anet
-V1.0-style 3D-printer controller board (ATmega1284P, 12 V supply; see [Controller firmware](#controller-firmware-and-tools)),
-8x M3 riser bolts into M3x6 heat-set inserts, 4x M3 rail bolts into M3x6 inserts in the ring gear, 8x motor mounting
-screws (see `fasteners.md` for the stock).
+Bought parts:
+
+- 2x NEMA 17 stepper motor (`parts/motor.scad`)
+- 1x 80x100x10 bearing (`parts/bearing.scad`)
+- 1x 15 x 3 mm disc magnet, pressed into the carriage (`parts/magnet.scad`)
+- 1x 20 mm steel ball, the one the magnet drags through the sand (`parts/ball.scad`, `ball_d` in `config.scad`)
+- 1x WK1-X micro switch, the homing limit switch (`parts/microswitch.scad`), with 2x M2 x 3 x 3.2 heat-set inserts
+  to hold it
+- 1x Anet V1.0-style 3D-printer controller board (ATmega1284P, 12 V supply; see
+  [Controller firmware](#controller-firmware-and-tools))
+- 8x M3 riser bolts into M3x6 heat-set inserts
+- 4x M3 rail bolts into M3x6 heat-set inserts in the ring gear
+- 8x motor mounting screws
+
+See `fasteners.md` for the screw stock.
 
 ## Radial carriage
 
@@ -113,6 +123,12 @@ with a lookahead motion planner and on-board pattern generators; the design is i
 
 ### Software overview
 
+![The web player in click mode](images/webui.gif)
+
+The web player in click mode, recorded against the simulated board: each click on the table queues a point
+(numbered, with the path the magnet will take), and the points disappear as the magnet (the blue ring) reaches
+them at the ball speed.
+
 | Piece | Where | What it does |
 |---|---|---|
 | Firmware | `firmware/stepper-test` | Text command interface over USB serial at 115200 baud (`help` lists the commands). The board's X driver turns the centre pinion (radius) and Y turns the ring gear (arm angle). |
@@ -123,6 +139,8 @@ with a lookahead motion planner and on-board pattern generators; the design is i
 | `genpts` | `firmware/tools` | Runs the generators on the PC to write points for previews. |
 | `sgterm` | `firmware/tools/sgterm.py` | Serial terminal with line editing, history and tab completion. Ctrl-C sends the immediate stop, and reconnecting keeps the board's position. |
 | Web player | `firmware/tools/sgweb.py`, `sgweb.html` | `sgterm --web` serves a page on :8080 that loads and previews theta-rho (`.thr`) files or the on-board generators, then streams them to the table with flow control. It has its own console and a Home all button. |
+| Simulated board | `firmware/tools/sgmock.py` | A stand-in for the board behind a fake serial port, for trying the web player without the table: answers status, streamed and click jobs and stops the way the firmware does, and moves the magnet at the ball speed. |
+| Screen recording | `firmware/tools/sgshot.py` | Drives the web player on the simulated board in headless Chrome and records `images/webui.gif` (needs Pillow and Google Chrome or Chromium). |
 
 ```
 arduino-cli compile --libraries firmware/libraries -b MightyCore:avr:1284:variant=modelP,clock=16MHz_external,BOD=4v3,bootloader=uart0,pinout=sanguino,eeprom=keep,baudrate=default firmware/stepper-test
