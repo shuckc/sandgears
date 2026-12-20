@@ -8,9 +8,10 @@ use <parts/bearing_seat.scad>
 use <parts/center_pinion.scad>
 use <parts/arm.scad>
 use <parts/carriage.scad>
+use <parts/cone.scad>
 
 // Printable parts laid out flat on the bed, 10 mm apart (gears 20 mm).
-// Motors and the bearing are bought parts and are not included.
+// Motors, the bearing and the homing switch are bought parts and are not included.
 gap = 10;
 gear_gap = 20;   // between the two herringbone gears
 base_gap = 20;   // between the herringbone gears and the base plate
@@ -37,13 +38,21 @@ translate([seat_x, -g2_od/2 - base_gap - base_margin, 0])
 translate([plate_x, -g2_od/2 - base_gap - base_margin, 0])
     TopPlate();
 
-// Radial carriage parts, to the right of the base plate row: 2x rail (250 mm, along X), carriage, centre pinion
+// Radial carriage parts, to the right of the base plate row: 2x rail (250 mm, along X), the carriage with its right
+// edge in line with the rails' right ends, and the centre pinion and homing disk in a row to its left, on its midline
 rx = plate_x + bracket_half + gap;
 translate([rx, g2_od/2 - rail_w - rail_ridge, 0])
     RailPrint();
 translate([rx, g2_od/2 - 2*(rail_w + rail_ridge) - gap, 0])
     RailPrint();
-translate([rx + arm_half, g2_od/2 - 2*(rail_w + rail_ridge) - 2*gap - 40, 0])
+car_y   = g2_od/2 - 2*(rail_w + rail_ridge) - 2*gap - 40;   // carriage midline (it is symmetric about its own x axis)
+car_x0  = rack_c0 - 2;   // the carriage's x extent (Carriage() in parts/carriage.scad): rear tie ...
+car_x1  = rack_c1;       // ... and front end
+car_x   = rx + arm_half - car_x1;
+translate([car_x, car_y, 0])
     CarriagePrint();
-translate([rx + 2*arm_half - 20, -g2_od/2 + 20, 0])
+cp_x = car_x + car_x0 - gap - cp_od/2;
+translate([cp_x, car_y, 0])
     CenterPinion();
+translate([cp_x - cp_od/2 - gap - cone_d/2, car_y, 0])
+    ConePrint();
