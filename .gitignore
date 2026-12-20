@@ -6,12 +6,6 @@ stl/*.stl
 
 .DS_Store
 
-# Stock 3D-printer-board firmware backup (not ours to publish; kept locally only)
-firmware/stock-dump/flash-*
-firmware/stock-dump/eeprom-*
-firmware/stock-dump/fuses-*
-firmware/stock-dump/verify-*
-
 # arduino-cli build output
 firmware/**/build/
 firmware/**/*.lst
