@@ -75,6 +75,7 @@ rotate(arm_angle) {
     placed_arm();
     placed_carriage(rho);
     placed_magnet(rho);
+    placed_ball(rho);
     for (sx = [-1, 1], sy = [-1, 1])
         translate([sx * arm_bolt_x, sy * arm_bolt_y, lip_top_z + rail_h - arm_cb])
             Screw(L=arm_bolt_L);

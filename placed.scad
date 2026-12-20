@@ -11,6 +11,7 @@ use <parts/center_pinion.scad>
 use <parts/arm.scad>
 use <parts/carriage.scad>
 use <parts/magnet.scad>
+use <parts/ball.scad>
 use <parts/microswitch.scad>
 use <parts/cone.scad>
 
@@ -29,6 +30,8 @@ module placed_arm() { translate([0, 0, lip_top_z]) Arm(); }
 // rho: magnet radius from the centre
 module placed_carriage(rho) { translate([rho, 0, car_z0]) Carriage(); }
 module placed_magnet(rho) { translate([rho, 0, car_z0 - car_boss_h]) Magnet(); }
+// the ball the magnet pulls along, resting on the table floor above the carriage
+module placed_ball(rho) { translate([rho, 0, car_z0 + car_plate_t + ball_gap + ball_d / 2]) Ball(); }
 // Homing switch on the top plate's wall, and the cone it carries: the ramp under the carriage's rack pushes the cone
 // down onto the lever as the magnet (radius rho) nears the spindle
 module placed_switch(rho) { translate([sw_cx, 0, m1_h + sw_z0]) rotate(180) Microswitch(h=sw_free_h - cone_down(rho)); }
